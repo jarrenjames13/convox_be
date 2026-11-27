@@ -21,6 +21,8 @@ const safeAgentSelection = {
       id: true,
       username: true,
       email: true,
+      firstName: true,
+      lastName: true,
       fullName: true,
       preferredName: true,
       role: true,
@@ -55,6 +57,8 @@ export class PrismaAgentsRepository implements AgentRepository {
           username: input.username,
           email: null,
           passwordHash: input.passwordHash,
+          firstName: null,
+          lastName: null,
           fullName: null,
           preferredName: null,
           role: 'AGENT',
@@ -90,7 +94,11 @@ export class PrismaAgentsRepository implements AgentRepository {
       if (!profile) return null;
       await transaction.user.update({
         where: { id: input.id },
-        data: input.fullName ? { fullName: input.fullName } : {},
+        data: {
+          firstName: input.firstName,
+          lastName: input.lastName,
+          fullName: input.fullName,
+        },
       });
       if (input.maxActiveConversations !== undefined) {
         await transaction.agentProfile.update({

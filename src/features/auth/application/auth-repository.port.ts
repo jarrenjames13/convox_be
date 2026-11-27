@@ -6,6 +6,8 @@ export interface AuthIdentity {
   id: string;
   username: string;
   email: string | null;
+  firstName: string | null;
+  lastName: string | null;
   fullName: string | null;
   preferredName: string | null;
   role: UserRole;
@@ -49,6 +51,8 @@ export interface AuthRepository {
   completeOnboarding(input: {
     userId: string;
     expectedPasswordHash: string;
+    firstName: string;
+    lastName: string | null;
     fullName: string;
     preferredName: string | null;
     email: string;

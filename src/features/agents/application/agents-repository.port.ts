@@ -13,6 +13,8 @@ export interface CreateAgentInput {
 
 export interface UpdateAgentInput {
   id: string;
+  firstName?: string;
+  lastName?: string | null;
   fullName?: string;
   maxActiveConversations?: number;
   actorUserId: string;
@@ -32,6 +34,8 @@ export interface AgentView {
     id: string;
     username: string;
     email: string | null;
+    firstName: string | null;
+    lastName: string | null;
     fullName: string | null;
     preferredName: string | null;
     role: UserRole;

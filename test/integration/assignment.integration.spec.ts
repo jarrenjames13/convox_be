@@ -3,15 +3,24 @@ import {
   AssignmentType,
   ConversationStatus,
   MessageType,
+  PageSyncMode,
+  PageSyncStatus,
   PrismaClient,
   UserRole,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaAssignmentRepository } from '../../src/features/assignments/infrastructure/persistence/prisma-assignment.repository';
 import { PrismaIncomingMessageRepository } from '../../src/features/webhooks/infrastructure/persistence/prisma-incoming-message.repository';
+import { PrismaWebhookReceiptRepository } from '../../src/features/webhooks/infrastructure/persistence/prisma-webhook-receipt.repository';
 import { PrismaService } from '../../src/core/database/prisma.service';
+import { PageHistorySyncProcessor } from '../../src/features/facebook-pages/application/page-history-sync.processor';
+import type { FacebookPageCredentialProvider } from '../../src/features/facebook-pages/application/facebook-page-credentials.port';
+import type { MetaPageHistoryClient } from '../../src/features/facebook-pages/infrastructure/adapters/meta-page-history.client';
+import type { IncomingMessageProcessor } from '../../src/features/webhooks/application/incoming-message.processor';
+import type { Queue } from 'bullmq';
 
 const suffix = randomUUID();
+const metaPageId = `test-page-${suffix}`;
 
 describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
   const prisma = new PrismaService(
@@ -21,6 +30,7 @@ describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
   const incoming = new PrismaIncomingMessageRepository(prisma, assignments, {
     getOrThrow: () => 24,
   } as unknown as ConfigService);
+  const receipts = new PrismaWebhookReceiptRepository(prisma);
   let pageId: string;
   let agentAId: string;
   let agentBId: string;
@@ -29,7 +39,7 @@ describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
   beforeAll(async () => {
     await prisma.$connect();
     const page = await prisma.facebookPage.create({
-      data: { metaPageId: `test-page-${suffix}`, name: 'Integration Page' },
+      data: { metaPageId, name: 'Integration Page' },
     });
     pageId = page.id;
     const [agentA, agentB, admin] = await Promise.all([
@@ -58,8 +68,16 @@ describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
   });
 
   beforeEach(async () => {
+    await prisma.pageSyncRun.deleteMany({ where: { pageId } });
+    await prisma.webhookEventReceipt.deleteMany({
+      where: { pageMetaId: metaPageId },
+    });
     await prisma.conversation.deleteMany({ where: { pageId } });
     await prisma.contact.deleteMany({ where: { pageId } });
+    await prisma.facebookPage.update({
+      where: { id: pageId },
+      data: { cutoffAt: null, liveCutoverAt: null },
+    });
     await prisma.routingState.update({
       where: { pageId },
       data: { lastAssignedAgentId: null, version: 0 },
@@ -192,6 +210,380 @@ describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
     expect(
       await prisma.routingState.findUniqueOrThrow({ where: { pageId } }),
     ).toMatchObject({ version: 1 });
+  });
+
+  it('stores durable webhook receipts and ignores events before the Page cutoff without retaining their payload', async () => {
+    const event = inbound(`receipt-${suffix}`, `receipt-psid-${suffix}`);
+    const first = await receipts.record(event);
+    const retry = await receipts.record(event);
+    expect(first).toMatchObject({ shouldQueue: true });
+    expect(retry).toEqual(first);
+    expect(
+      await prisma.webhookEventReceipt.findUniqueOrThrow({
+        where: { id: first.id },
+      }),
+    ).toMatchObject({
+      pageMetaId: metaPageId,
+      metaMessageId: event.metaMessageId,
+      status: 'PENDING',
+      payload: event,
+    });
+    const claims = await Promise.all([
+      receipts.claimForQueue(first.id),
+      receipts.claimForQueue(first.id),
+    ]);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    const processing = await receipts.getForProcessing(first.id);
+    expect(processing).toMatchObject({ message: event, attempt: 1 });
+    expect(await receipts.getForProcessing(first.id)).toBeNull();
+    await receipts.markFailure({
+      id: first.id,
+      attempt: processing!.attempt,
+      errorCode: 'TEMPORARY_FAILURE',
+      terminal: false,
+    });
+    expect(
+      await prisma.webhookEventReceipt.findUniqueOrThrow({
+        where: { id: first.id },
+      }),
+    ).toMatchObject({ status: 'QUEUED' });
+    await prisma.$executeRaw`
+      UPDATE webhook_event_receipts
+      SET updated_at = NOW() - INTERVAL '11 minutes'
+      WHERE id = ${first.id}::uuid
+    `;
+    await receipts.recoverStale();
+    expect(
+      await prisma.webhookEventReceipt.findUniqueOrThrow({
+        where: { id: first.id },
+      }),
+    ).toMatchObject({ status: 'PENDING' });
+    expect(await receipts.claimForQueue(first.id)).toBe(true);
+    const secondProcessing = await receipts.getForProcessing(first.id);
+    expect(secondProcessing).toMatchObject({ attempt: 2 });
+    await receipts.markProcessed({
+      id: first.id,
+      attempt: processing!.attempt,
+    });
+    expect(
+      await prisma.webhookEventReceipt.findUniqueOrThrow({
+        where: { id: first.id },
+      }),
+    ).toMatchObject({ status: 'PROCESSING', payload: event });
+    await receipts.markProcessed({
+      id: first.id,
+      attempt: secondProcessing!.attempt,
+    });
+    expect(
+      await prisma.webhookEventReceipt.findUniqueOrThrow({
+        where: { id: first.id },
+      }),
+    ).toMatchObject({ status: 'PROCESSED', payload: null });
+
+    await prisma.facebookPage.update({
+      where: { id: pageId },
+      data: { cutoffAt: new Date(Date.now() + 60_000) },
+    });
+    const staleEvent = inbound(
+      `stale-receipt-${suffix}`,
+      `stale-psid-${suffix}`,
+    );
+    const stale = await receipts.record(staleEvent);
+    expect(stale.shouldQueue).toBe(false);
+    expect(
+      await prisma.webhookEventReceipt.findUniqueOrThrow({
+        where: { id: stale.id },
+      }),
+    ).toMatchObject({
+      status: 'IGNORED',
+      payload: null,
+    });
+  });
+
+  it('imports overlapping historical messages once without assigning and corrects the conversation start', async () => {
+    const cutoffAt = new Date('2026-01-01T00:00:00.000Z');
+    const liveCutoverAt = new Date('2026-02-01T00:00:00.000Z');
+    const earliestAt = new Date('2026-01-15T10:00:00.000Z');
+    const laterAt = new Date('2026-01-25T10:00:00.000Z');
+    const metaConversationId = `history-thread-${suffix}`;
+    const senderPsid = `history-psid-${suffix}`;
+    await prisma.facebookPage.update({
+      where: { id: pageId },
+      data: { isActive: true, cutoffAt, liveCutoverAt },
+    });
+    const contact = await prisma.contact.create({
+      data: { pageId, metaPsid: senderPsid, displayName: 'History customer' },
+    });
+    const existingConversation = await prisma.conversation.create({
+      data: {
+        pageId,
+        contactId: contact.id,
+        metaConversationId,
+        status: ConversationStatus.RESOLVED,
+        openedAt: laterAt,
+        lastMessageAt: laterAt,
+        resolvedAt: laterAt,
+      },
+    });
+    await prisma.message.create({
+      data: {
+        conversationId: existingConversation.id,
+        metaMessageId: `history-later-${suffix}`,
+        direction: 'INBOUND',
+        senderType: 'CUSTOMER',
+        messageType: MessageType.TEXT,
+        content: 'Later message already stored',
+        sentAt: laterAt,
+      },
+    });
+    const run = await prisma.pageSyncRun.create({
+      data: {
+        pageId,
+        mode: PageSyncMode.INITIAL_BACKFILL,
+        status: PageSyncStatus.QUEUED,
+        cutoffAtSnapshot: cutoffAt,
+      },
+    });
+    const history = {
+      listConversations: jest.fn().mockResolvedValue({
+        items: [
+          {
+            id: metaConversationId,
+            updated_time: laterAt.toISOString(),
+            participants: {
+              data: [
+                { id: metaPageId, name: 'Integration Page' },
+                { id: senderPsid, name: 'History customer' },
+              ],
+            },
+          },
+        ],
+        nextCursor: null,
+      }),
+      listMessages: jest.fn().mockResolvedValue({
+        items: [
+          {
+            id: `history-earliest-${suffix}`,
+            created_time: earliestAt.toISOString(),
+            from: { id: senderPsid },
+            to: { data: [{ id: metaPageId }] },
+            message: 'Earliest imported message',
+          },
+          {
+            id: `history-later-${suffix}`,
+            created_time: laterAt.toISOString(),
+            from: { id: senderPsid },
+            to: { data: [{ id: metaPageId }] },
+            message: 'Later message already stored',
+          },
+        ],
+        nextCursor: null,
+      }),
+    };
+
+    await createHistoryProcessor(prisma, history).process(run.id);
+
+    const storedConversation = await prisma.conversation.findUniqueOrThrow({
+      where: { id: existingConversation.id },
+      include: { messages: true },
+    });
+    expect(storedConversation.openedAt).toEqual(earliestAt);
+    expect(storedConversation.messages).toHaveLength(2);
+    expect(
+      await prisma.conversationAssignment.count({
+        where: { conversationId: existingConversation.id },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.pageSyncRun.findUniqueOrThrow({ where: { id: run.id } }),
+    ).toMatchObject({
+      status: PageSyncStatus.COMPLETED,
+      messagesImported: 1,
+      conversationsImported: 0,
+    });
+  });
+
+  it('does not persist a page after a history worker loses its lease', async () => {
+    const cutoffAt = new Date('2026-01-01T00:00:00.000Z');
+    await prisma.facebookPage.update({
+      where: { id: pageId },
+      data: {
+        isActive: true,
+        cutoffAt,
+        liveCutoverAt: new Date('2026-02-01T00:00:00.000Z'),
+      },
+    });
+    const run = await prisma.pageSyncRun.create({
+      data: {
+        pageId,
+        mode: PageSyncMode.INITIAL_BACKFILL,
+        status: PageSyncStatus.QUEUED,
+        cutoffAtSnapshot: cutoffAt,
+      },
+    });
+    const history = {
+      listConversations: jest.fn(async () => {
+        await prisma.pageSyncRun.update({
+          where: { id: run.id },
+          data: { status: PageSyncStatus.COOLDOWN },
+        });
+        return {
+          items: [
+            {
+              id: `lost-lease-thread-${suffix}`,
+              updated_time: '2026-01-15T10:00:00.000Z',
+              participants: {
+                data: [
+                  { id: metaPageId, name: 'Integration Page' },
+                  { id: `lost-lease-psid-${suffix}`, name: 'Lease customer' },
+                ],
+              },
+            },
+          ],
+          nextCursor: null,
+        };
+      }),
+      listMessages: jest
+        .fn()
+        .mockResolvedValue({ items: [], nextCursor: null }),
+    };
+
+    await createHistoryProcessor(prisma, history).process(run.id);
+
+    expect(history.listMessages).not.toHaveBeenCalled();
+    expect(
+      await prisma.pageSyncRun.findUniqueOrThrow({ where: { id: run.id } }),
+    ).toMatchObject({ status: PageSyncStatus.COOLDOWN });
+    expect(await prisma.conversation.count({ where: { pageId } })).toBe(0);
+  });
+
+  it('stores Page echoes as outbound history without routing or reopening work', async () => {
+    const event = {
+      ...inbound(`echo-${suffix}`, `echo-psid-${suffix}`),
+      direction: 'OUTBOUND' as const,
+      senderType: 'PAGE' as const,
+    };
+    const result = await incoming.processPageMessage(event);
+    expect(result.duplicate).toBe(false);
+    if (result.duplicate) throw new Error('Expected Page echo to persist.');
+    expect(result).toMatchObject({
+      assigned: false,
+      assignedAgentId: null,
+      message: { direction: 'OUTBOUND', senderType: 'PAGE' },
+    });
+    expect(
+      await prisma.conversation.findUniqueOrThrow({
+        where: { id: result.conversationId },
+      }),
+    ).toMatchObject({
+      status: ConversationStatus.RESOLVED,
+      assignedAgentId: null,
+    });
+    expect(
+      await prisma.conversationAssignment.count({
+        where: { conversationId: result.conversationId },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.routingState.findUniqueOrThrow({ where: { pageId } }),
+    ).toMatchObject({ version: 0 });
+    await expect(incoming.processPageMessage(event)).resolves.toEqual({
+      duplicate: true,
+    });
+  });
+
+  it('stores pre-cutover inbound events as passive resolved history without routing', async () => {
+    const senderPsid = `psid-${suffix}-pre-cutover`;
+    const event = {
+      ...inbound(`pre-cutover-${suffix}`, senderPsid),
+      timestamp: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    };
+    await prisma.facebookPage.update({
+      where: { id: pageId },
+      data: { liveCutoverAt: new Date() },
+    });
+    const cursorBefore = await prisma.routingState.findUniqueOrThrow({
+      where: { pageId },
+    });
+
+    const result = await incoming.processMessage(event);
+    expect(result.duplicate).toBe(false);
+    if (result.duplicate)
+      throw new Error('Expected historical message to persist.');
+    expect(result).toMatchObject({
+      assigned: false,
+      assignedAgentId: null,
+      createdConversation: true,
+      message: { direction: 'INBOUND', senderType: 'CUSTOMER' },
+    });
+    expect(
+      await prisma.conversation.findUniqueOrThrow({
+        where: { id: result.conversationId },
+      }),
+    ).toMatchObject({
+      status: ConversationStatus.RESOLVED,
+      assignedAgentId: null,
+      resolvedAt: new Date(event.timestamp),
+    });
+    expect(
+      await prisma.conversationAssignment.count({
+        where: { conversationId: result.conversationId },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.routingState.findUniqueOrThrow({ where: { pageId } }),
+    ).toMatchObject({
+      version: cursorBefore.version,
+      lastAssignedAgentId: cursorBefore.lastAssignedAgentId,
+    });
+    await expect(incoming.processMessage(event)).resolves.toEqual({
+      duplicate: true,
+    });
+  });
+
+  it('keeps pre-cutover history on an existing active conversation without changing its assignment', async () => {
+    const senderPsid = `psid-${suffix}-active-pre-cutover`;
+    const live = await incoming.processMessage(
+      inbound(`active-live-${suffix}`, senderPsid),
+    );
+    if (live.duplicate)
+      throw new Error('Expected live message to be assigned.');
+    const cursorBefore = await prisma.routingState.findUniqueOrThrow({
+      where: { pageId },
+    });
+    await prisma.facebookPage.update({
+      where: { id: pageId },
+      data: { liveCutoverAt: new Date() },
+    });
+    const historical = {
+      ...inbound(`active-pre-cutover-${suffix}`, senderPsid),
+      timestamp: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    };
+
+    const result = await incoming.processMessage(historical);
+    expect(result.duplicate).toBe(false);
+    if (result.duplicate)
+      throw new Error('Expected historical message to persist.');
+    expect(result).toMatchObject({
+      conversationId: live.conversationId,
+      assigned: false,
+      assignedAgentId: live.assignedAgentId,
+      createdConversation: false,
+    });
+    expect(
+      await prisma.conversation.findUniqueOrThrow({
+        where: { id: live.conversationId },
+      }),
+    ).toMatchObject({
+      status: ConversationStatus.ASSIGNED,
+      assignedAgentId: live.assignedAgentId,
+    });
+    expect(
+      await prisma.routingState.findUniqueOrThrow({ where: { pageId } }),
+    ).toMatchObject({
+      version: cursorBefore.version,
+      lastAssignedAgentId: cursorBefore.lastAssignedAgentId,
+    });
   });
 
   it('keeps a conversation unassigned and preserves the cursor when no candidate is eligible', async () => {
@@ -414,9 +806,36 @@ const activeStatuses = [
   ConversationStatus.WAITING_CUSTOMER,
 ];
 
+function createHistoryProcessor(
+  prisma: PrismaService,
+  history: unknown,
+): PageHistorySyncProcessor {
+  const credentials: FacebookPageCredentialProvider = {
+    getCredentials: () =>
+      Promise.resolve({
+        metaPageId,
+        accessToken: 'synthetic-history-token',
+        graphApiVersion: 'v26.0',
+      }),
+  };
+  const incomingProcessor = {
+    process: jest.fn().mockResolvedValue(undefined),
+  } as unknown as IncomingMessageProcessor;
+  const queue = {
+    add: jest.fn().mockResolvedValue(undefined),
+  } as unknown as Queue<{ runId: string }>;
+  return new PageHistorySyncProcessor(
+    prisma,
+    credentials,
+    history as MetaPageHistoryClient,
+    incomingProcessor,
+    queue,
+  );
+}
+
 function inbound(metaMessageId: string, senderPsid: string) {
   return {
-    pageMetaId: `test-page-${suffix}`,
+    pageMetaId: metaPageId,
     metaMessageId,
     senderPsid,
     timestamp: new Date().toISOString(),

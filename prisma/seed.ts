@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { splitFullName } from '../src/core/common/user-name.util';
 
 const prisma = new PrismaClient();
 async function seed(): Promise<void> {
@@ -26,6 +27,7 @@ async function seed(): Promise<void> {
     argon2.hash(password),
     argon2.hash(agentPassword),
   ]);
+  const adminName = splitFullName('Development Super Admin');
   await prisma.$transaction(async (tx) => {
     const existing = await tx.user.findUnique({
       where: { email },
@@ -41,7 +43,9 @@ async function seed(): Promise<void> {
         username: 'dev-super-admin',
         email,
         passwordHash: adminHash,
-        fullName: 'Development Super Admin',
+        firstName: adminName.firstName,
+        lastName: adminName.lastName,
+        fullName: adminName.fullName,
         role: 'SUPER_ADMIN',
       },
       update: {},
@@ -60,6 +64,7 @@ async function seed(): Promise<void> {
       ['alice@convox.local', 'Alice'],
       ['bob@convox.local', 'Bob'],
     ]) {
+      const agentName = splitFullName(fullName);
       const found = await tx.user.findUnique({
         where: { email: agentEmail },
         select: { role: true },
@@ -72,7 +77,9 @@ async function seed(): Promise<void> {
           username: agentEmail.split('@')[0],
           email: agentEmail,
           passwordHash: agentHash,
-          fullName,
+          firstName: agentName.firstName,
+          lastName: agentName.lastName,
+          fullName: agentName.fullName,
           role: 'AGENT',
           agentProfile: { create: { maxActiveConversations: 10 } },
         },

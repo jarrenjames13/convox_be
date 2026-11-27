@@ -10,6 +10,8 @@ export interface UsersRepository {
   }): Promise<AuthenticatedUser>;
   updateAdmin(input: {
     id: string;
+    firstName?: string;
+    lastName?: string | null;
     fullName?: string;
     isActive?: boolean;
     actorId: string;

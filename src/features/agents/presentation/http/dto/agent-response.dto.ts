@@ -11,6 +11,12 @@ export class AgentUserSummaryDto {
   email!: string | null;
 
   @ApiProperty({ nullable: true })
+  firstName!: string | null;
+
+  @ApiProperty({ nullable: true })
+  lastName!: string | null;
+
+  @ApiProperty({ nullable: true })
   fullName!: string | null;
 
   @ApiProperty({ nullable: true })

@@ -1,14 +1,16 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { MessageType } from '@prisma/client';
 import type { Queue } from 'bullmq';
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ApplicationException } from '../../../core/common/application.exception';
 import type {
   JsonValue,
   NormalizedIncomingMessage,
+  WebhookReceiptRepository,
 } from './incoming-message-repository.port';
+import { WEBHOOK_RECEIPT_REPOSITORY } from './incoming-message-repository.port';
 import {
   META_INCOMING_MESSAGE_JOB,
   META_INCOMING_QUEUE,
@@ -22,6 +24,8 @@ export class MetaWebhookService {
   constructor(
     private readonly config: ConfigService,
     @InjectQueue(META_INCOMING_QUEUE) private readonly queue: Queue,
+    @Inject(WEBHOOK_RECEIPT_REPOSITORY)
+    private readonly receipts: WebhookReceiptRepository,
   ) {
     this.verifyToken =
       config.get<string>('META_WEBHOOK_VERIFY_TOKEN')?.trim() ?? '';
@@ -72,19 +76,34 @@ export class MetaWebhookService {
     body: unknown,
   ): Promise<{ status: 'accepted'; queued: number }> {
     const messages = normalizeMetaPayload(body);
+    let queued = 0;
     for (const message of messages) {
-      const jobId = createHash('sha256')
-        .update(`${message.pageMetaId}:${message.metaMessageId}`)
-        .digest('hex');
-      await this.queue.add(META_INCOMING_MESSAGE_JOB, message, {
-        jobId,
-        attempts: 8,
-        backoff: { type: 'exponential', delay: 1000 },
-        removeOnComplete: 1000,
-        removeOnFail: 5000,
-      });
+      const receipt = await this.receipts.record(message);
+      if (!receipt.shouldQueue) continue;
+      if (!(await this.receipts.claimForQueue(receipt.id))) continue;
+      try {
+        await this.queue.add(
+          META_INCOMING_MESSAGE_JOB,
+          { receiptId: receipt.id },
+          {
+            jobId: `${receipt.id}-${randomUUID()}`,
+            attempts: 8,
+            backoff: { type: 'exponential', delay: 1000 },
+            removeOnComplete: 1000,
+            removeOnFail: 5000,
+          },
+        );
+        queued += 1;
+      } catch {
+        await this.receipts.markPending(receipt.id);
+        throw new ApplicationException(
+          'WEBHOOK_QUEUE_UNAVAILABLE',
+          'The event was recorded but could not be queued for processing.',
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
     }
-    return { status: 'accepted', queued: messages.length };
+    return { status: 'accepted', queued };
   }
 
   private invalidSignature(): never {
@@ -122,19 +141,18 @@ export function normalizeMetaPayload(
       );
     }
     for (const event of entry.messaging) {
-      if (
-        !isRecord(event) ||
-        !isRecord(event.message) ||
-        event.message.is_echo === true
-      )
-        continue;
+      if (!isRecord(event) || !isRecord(event.message)) continue;
       const message = event.message;
       const sender = isRecord(event.sender) ? event.sender : null;
+      const recipient = isRecord(event.recipient) ? event.recipient : null;
       const timestamp = event.timestamp;
+      const isPageMessage = sender?.id === entry.id;
+      const senderPsid = isPageMessage ? recipient?.id : sender?.id;
       if (
         typeof message.mid !== 'string' ||
-        typeof sender?.id !== 'string' ||
-        sender.id === entry.id ||
+        typeof senderPsid !== 'string' ||
+        !senderPsid ||
+        senderPsid === entry.id ||
         (typeof timestamp !== 'number' && typeof timestamp !== 'string')
       ) {
         continue;
@@ -155,8 +173,10 @@ export function normalizeMetaPayload(
       normalized.push({
         pageMetaId: entry.id,
         metaMessageId: message.mid,
-        senderPsid: sender.id,
+        senderPsid,
         timestamp: stamp.toISOString(),
+        direction: isPageMessage ? 'OUTBOUND' : 'INBOUND',
+        senderType: isPageMessage ? 'PAGE' : 'CUSTOMER',
         content: typeof message.text === 'string' ? message.text : null,
         messageType,
         ...(attachments ? { metadata: { attachments } } : {}),

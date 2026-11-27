@@ -55,6 +55,174 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
     throw new Error('Incoming message processing retries exhausted.');
   }
 
+  async processPageMessage(
+    message: NormalizedIncomingMessage,
+  ): Promise<IncomingMessageResult> {
+    const timestamp = new Date(message.timestamp);
+    if (Number.isNaN(timestamp.getTime())) {
+      throw new ApplicationException(
+        'INVALID_META_WEBHOOK_PAYLOAD',
+        'The incoming message timestamp is invalid.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (transaction) => {
+          const duplicate = await transaction.message.findUnique({
+            where: { metaMessageId: message.metaMessageId },
+            select: { id: true },
+          });
+          if (duplicate) return { duplicate: true };
+
+          await transaction.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM facebook_pages
+            WHERE meta_page_id = ${message.pageMetaId}
+            FOR SHARE
+          `;
+          const page = await transaction.facebookPage.findUnique({
+            where: { metaPageId: message.pageMetaId },
+            select: { id: true, isActive: true, cutoffAt: true },
+          });
+          if (!page?.isActive) {
+            throw new ApplicationException(
+              'FACEBOOK_PAGE_NOT_CONFIGURED',
+              'The Facebook Page is not configured or active.',
+              HttpStatus.SERVICE_UNAVAILABLE,
+            );
+          }
+          if (page.cutoffAt && timestamp < page.cutoffAt)
+            return { duplicate: true };
+
+          await transaction.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${message.metaMessageId}, 1))`;
+          if (
+            await transaction.message.findUnique({
+              where: { metaMessageId: message.metaMessageId },
+              select: { id: true },
+            })
+          ) {
+            return { duplicate: true };
+          }
+
+          const contact = await transaction.contact.upsert({
+            where: {
+              pageId_metaPsid: {
+                pageId: page.id,
+                metaPsid: message.senderPsid,
+              },
+            },
+            create: { pageId: page.id, metaPsid: message.senderPsid },
+            update: {},
+            select: { id: true },
+          });
+          let conversation = await transaction.conversation.findFirst({
+            where: {
+              pageId: page.id,
+              contactId: contact.id,
+              status: { in: activeStatuses },
+            },
+            orderBy: { updatedAt: 'desc' },
+            select: {
+              id: true,
+              assignedAgentId: true,
+              lastMessageAt: true,
+            },
+          });
+          let createdConversation = false;
+          if (!conversation) {
+            conversation = await transaction.conversation.findFirst({
+              where: {
+                pageId: page.id,
+                contactId: contact.id,
+                status: ConversationStatus.RESOLVED,
+              },
+              orderBy: { resolvedAt: 'desc' },
+              select: {
+                id: true,
+                assignedAgentId: true,
+                lastMessageAt: true,
+              },
+            });
+          }
+          if (!conversation) {
+            conversation = await transaction.conversation.create({
+              data: {
+                pageId: page.id,
+                contactId: contact.id,
+                status: ConversationStatus.RESOLVED,
+                resolvedAt: timestamp,
+                lastMessageAt: timestamp,
+              },
+              select: {
+                id: true,
+                assignedAgentId: true,
+                lastMessageAt: true,
+              },
+            });
+            createdConversation = true;
+          }
+
+          await transaction.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM conversations
+            WHERE id = ${conversation.id}::uuid FOR UPDATE
+          `;
+          const lockedConversation =
+            await transaction.conversation.findUniqueOrThrow({
+              where: { id: conversation.id },
+              select: { assignedAgentId: true, lastMessageAt: true },
+            });
+          const messageRecord = await transaction.message.create({
+            data: {
+              conversationId: conversation.id,
+              metaMessageId: message.metaMessageId,
+              direction: MessageDirection.OUTBOUND,
+              senderType: MessageSenderType.PAGE,
+              messageType: message.messageType,
+              content: message.content,
+              metadata: message.metadata as Prisma.InputJsonValue | undefined,
+              sentAt: timestamp,
+            },
+            select: {
+              id: true,
+              content: true,
+              messageType: true,
+              sentAt: true,
+            },
+          });
+          await transaction.conversation.update({
+            where: { id: conversation.id },
+            data: {
+              ...(lockedConversation.lastMessageAt &&
+              lockedConversation.lastMessageAt > timestamp
+                ? {}
+                : { lastMessageAt: timestamp }),
+            },
+          });
+
+          return {
+            duplicate: false,
+            conversationId: conversation.id,
+            pageId: page.id,
+            assignedAgentId: lockedConversation.assignedAgentId,
+            message: {
+              id: messageRecord.id,
+              direction: 'OUTBOUND',
+              senderType: 'PAGE',
+              content: messageRecord.content,
+              messageType: messageRecord.messageType,
+              sentAt: messageRecord.sentAt,
+            },
+            createdConversation,
+            assigned: false,
+          };
+        });
+      } catch (error) {
+        if (!isUniqueConstraint(error) || attempt === 2) throw error;
+      }
+    }
+    throw new Error('Page message processing retries exhausted.');
+  }
+
   private async processInTransaction(
     transaction: Prisma.TransactionClient,
     message: NormalizedIncomingMessage,
@@ -88,7 +256,12 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
     }
     const page = await transaction.facebookPage.findUnique({
       where: { metaPageId: message.pageMetaId },
-      select: { id: true, isActive: true, cutoffAt: true },
+      select: {
+        id: true,
+        isActive: true,
+        cutoffAt: true,
+        liveCutoverAt: true,
+      },
     });
     if (!page?.isActive) {
       throw new ApplicationException(
@@ -110,6 +283,15 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
       })
     ) {
       return { duplicate: true };
+    }
+
+    if (page.liveCutoverAt && timestamp < page.liveCutoverAt) {
+      return this.persistPassiveInboundInTransaction(
+        transaction,
+        page.id,
+        message,
+        timestamp,
+      );
     }
 
     const contact = await transaction.contact.upsert({
@@ -274,6 +456,134 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
       },
       createdConversation,
       assigned,
+    };
+  }
+
+  private async persistPassiveInboundInTransaction(
+    transaction: Prisma.TransactionClient,
+    pageId: string,
+    message: NormalizedIncomingMessage,
+    timestamp: Date,
+  ): Promise<IncomingMessageResult> {
+    await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${pageId}:${message.senderPsid}`}, 2))`;
+    const contact = await transaction.contact.upsert({
+      where: { pageId_metaPsid: { pageId, metaPsid: message.senderPsid } },
+      create: { pageId, metaPsid: message.senderPsid },
+      update: {},
+      select: { id: true },
+    });
+
+    let conversation = await transaction.conversation.findFirst({
+      where: {
+        pageId,
+        contactId: contact.id,
+        status: { in: activeStatuses },
+      },
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        status: true,
+        assignedAgentId: true,
+        lastMessageAt: true,
+        resolvedAt: true,
+      },
+    });
+    let createdConversation = false;
+    if (!conversation) {
+      conversation = await transaction.conversation.findFirst({
+        where: {
+          pageId,
+          contactId: contact.id,
+          status: ConversationStatus.RESOLVED,
+        },
+        orderBy: { resolvedAt: 'desc' },
+        select: {
+          id: true,
+          status: true,
+          assignedAgentId: true,
+          lastMessageAt: true,
+          resolvedAt: true,
+        },
+      });
+    }
+    if (!conversation) {
+      conversation = await transaction.conversation.create({
+        data: {
+          pageId,
+          contactId: contact.id,
+          status: ConversationStatus.RESOLVED,
+          openedAt: timestamp,
+          resolvedAt: timestamp,
+          lastMessageAt: timestamp,
+        },
+        select: {
+          id: true,
+          status: true,
+          assignedAgentId: true,
+          lastMessageAt: true,
+          resolvedAt: true,
+        },
+      });
+      createdConversation = true;
+    }
+
+    await transaction.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM conversations WHERE id = ${conversation.id}::uuid FOR UPDATE
+    `;
+    const lockedConversation = await transaction.conversation.findUniqueOrThrow(
+      {
+        where: { id: conversation.id },
+        select: {
+          status: true,
+          assignedAgentId: true,
+          lastMessageAt: true,
+          resolvedAt: true,
+        },
+      },
+    );
+    const messageRecord = await transaction.message.create({
+      data: {
+        conversationId: conversation.id,
+        metaMessageId: message.metaMessageId,
+        direction: MessageDirection.INBOUND,
+        senderType: MessageSenderType.CUSTOMER,
+        messageType: message.messageType,
+        content: message.content,
+        metadata: message.metadata as Prisma.InputJsonValue | undefined,
+        sentAt: timestamp,
+      },
+      select: { id: true, content: true, messageType: true, sentAt: true },
+    });
+    await transaction.conversation.update({
+      where: { id: conversation.id },
+      data: {
+        ...(lockedConversation.lastMessageAt &&
+        lockedConversation.lastMessageAt > timestamp
+          ? {}
+          : { lastMessageAt: timestamp }),
+        ...(lockedConversation.status === ConversationStatus.RESOLVED &&
+        (!lockedConversation.resolvedAt ||
+          lockedConversation.resolvedAt < timestamp)
+          ? { resolvedAt: timestamp }
+          : {}),
+      },
+    });
+
+    return {
+      duplicate: false,
+      conversationId: conversation.id,
+      pageId,
+      assignedAgentId: lockedConversation.assignedAgentId,
+      message: {
+        id: messageRecord.id,
+        direction: 'INBOUND',
+        senderType: 'CUSTOMER',
+        content: messageRecord.content,
+        messageType: messageRecord.messageType,
+        sentAt: messageRecord.sentAt,
+      },
+      createdConversation,
+      assigned: false,
     };
   }
 

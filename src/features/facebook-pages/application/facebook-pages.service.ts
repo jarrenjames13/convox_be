@@ -162,6 +162,13 @@ export class FacebookPagesService implements OnModuleInit {
         HttpStatus.CONFLICT,
       );
     }
+    if (result.status === 'sync_active') {
+      throw new ApplicationException(
+        'PAGE_SYNC_ALREADY_ACTIVE',
+        'Wait for the active Page history sync to finish before changing the conversation start date.',
+        HttpStatus.CONFLICT,
+      );
+    }
     return toConfigurationResponse(result.page);
   }
 

@@ -26,6 +26,8 @@ export class PrismaAuthRepository implements AuthRepository {
         id: true,
         username: true,
         email: true,
+        firstName: true,
+        lastName: true,
         fullName: true,
         preferredName: true,
         role: true,
@@ -44,6 +46,8 @@ export class PrismaAuthRepository implements AuthRepository {
         id: true,
         username: true,
         email: true,
+        firstName: true,
+        lastName: true,
         fullName: true,
         preferredName: true,
         role: true,
@@ -101,6 +105,8 @@ export class PrismaAuthRepository implements AuthRepository {
               id: true,
               username: true,
               email: true,
+              firstName: true,
+              lastName: true,
               fullName: true,
               preferredName: true,
               role: true,
@@ -175,6 +181,8 @@ export class PrismaAuthRepository implements AuthRepository {
   completeOnboarding(input: {
     userId: string;
     expectedPasswordHash: string;
+    firstName: string;
+    lastName: string | null;
     fullName: string;
     preferredName: string | null;
     email: string;
@@ -202,6 +210,8 @@ export class PrismaAuthRepository implements AuthRepository {
       await transaction.user.update({
         where: { id: input.userId },
         data: {
+          firstName: input.firstName,
+          lastName: input.lastName,
           fullName: input.fullName,
           preferredName: input.preferredName,
           email: input.email,
@@ -231,6 +241,8 @@ export class PrismaAuthRepository implements AuthRepository {
           id: true,
           username: true,
           email: true,
+          firstName: true,
+          lastName: true,
           fullName: true,
           preferredName: true,
           role: true,

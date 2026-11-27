@@ -31,6 +31,8 @@ type AuthEnvelope = {
     id: string;
     username: string;
     email: string | null;
+    firstName: string | null;
+    lastName: string | null;
     fullName: string | null;
     role: string;
     mustChangePassword: boolean;
@@ -227,7 +229,8 @@ describe('first-launch setup and onboarding (E2E)', () => {
       .patch('/api/v1/auth/onboarding')
       .set(bearer(initialPendingAccessToken))
       .send({
-        fullName: 'Synthetic First Admin',
+        firstName: 'Synthetic',
+        lastName: 'First Admin',
         email,
         currentPassword: credentials.temporaryPassword,
         newPassword,
@@ -238,9 +241,20 @@ describe('first-launch setup and onboarding (E2E)', () => {
     expect(completedSession.user).toMatchObject({
       username,
       email,
+      firstName: 'Synthetic',
+      lastName: 'First Admin',
       fullName: 'Synthetic First Admin',
       role: 'SUPER_ADMIN',
       mustChangePassword: false,
+    });
+    const persistedNames = await context.prisma.user.findUniqueOrThrow({
+      where: { id: seededUserId },
+      select: { firstName: true, lastName: true, fullName: true },
+    });
+    expect(persistedNames).toEqual({
+      firstName: 'Synthetic',
+      lastName: 'First Admin',
+      fullName: 'Synthetic First Admin',
     });
     expect(completedSession.accessToken).toEqual(expect.any(String));
     expect(completedSession.refreshToken).toEqual(expect.any(String));

@@ -9,6 +9,8 @@ export interface AuthenticatedUser {
   id: string;
   username: string;
   email: string | null;
+  firstName: string | null;
+  lastName: string | null;
   fullName: string | null;
   preferredName: string | null;
   role: UserRole;

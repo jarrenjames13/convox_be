@@ -47,6 +47,8 @@ class AdminCreatedUserDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() username!: string;
   @ApiProperty({ nullable: true }) email!: string | null;
+  @ApiProperty({ nullable: true }) firstName!: string | null;
+  @ApiProperty({ nullable: true }) lastName!: string | null;
   @ApiProperty({ nullable: true }) fullName!: string | null;
   @ApiProperty({ nullable: true }) preferredName!: string | null;
   @ApiProperty({ enum: ['ADMIN'] }) role!: 'ADMIN';
@@ -65,7 +67,22 @@ class CreateAdminResponseDto {
   credentials!: CreatedAdminCredentialsDto;
 }
 export class UpdateAdminDto {
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  firstName?: string;
+
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  lastName?: string;
+
+  /** Legacy compatibility: new clients should send firstName and lastName. */
+  @ApiPropertyOptional({ deprecated: true, maxLength: 160 })
   @IsOptional()
   @IsString()
   @MinLength(1)

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PageConnectionStatus, UserRole } from '@prisma/client';
+import { PageConnectionStatus, PageSyncStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../../../../core/database/prisma.service';
 import {
   PageConfiguration,
@@ -124,8 +124,12 @@ export class PrismaPagesRepository implements PagesRepository {
     | { status: 'updated'; page: PageConfiguration }
     | { status: 'missing' }
     | { status: 'backfill_confirmation_required' }
+    | { status: 'sync_active' }
   > {
     return this.prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM facebook_pages WHERE id = ${input.id}::uuid FOR UPDATE
+      `;
       const current = await transaction.facebookPage.findUnique({
         where: { id: input.id },
         select: {
@@ -140,6 +144,25 @@ export class PrismaPagesRepository implements PagesRepository {
         },
       });
       if (!current) return { status: 'missing' };
+      const changesCutoff =
+        input.cutoffAt !== undefined &&
+        input.cutoffAt.getTime() !== current.cutoffAt?.getTime();
+      if (changesCutoff) {
+        const activeSync = await transaction.pageSyncRun.findFirst({
+          where: {
+            pageId: input.id,
+            status: {
+              in: [
+                PageSyncStatus.QUEUED,
+                PageSyncStatus.RUNNING,
+                PageSyncStatus.COOLDOWN,
+              ],
+            },
+          },
+          select: { id: true },
+        });
+        if (activeSync) return { status: 'sync_active' };
+      }
       const movesCutoffBackwards =
         input.cutoffAt !== undefined &&
         current.cutoffAt !== null &&
@@ -268,6 +291,9 @@ export class PrismaPagesRepository implements PagesRepository {
     | { status: 'not_ready' }
   > {
     return this.prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM facebook_pages WHERE id = ${input.id}::uuid FOR UPDATE
+      `;
       const current = await transaction.facebookPage.findUnique({
         where: { id: input.id },
         select: {
@@ -276,6 +302,7 @@ export class PrismaPagesRepository implements PagesRepository {
           conversationStartDate: true,
           cutoffAt: true,
           connectionStatus: true,
+          liveCutoverAt: true,
         },
       });
       if (!current) return { status: 'missing' };
@@ -290,7 +317,14 @@ export class PrismaPagesRepository implements PagesRepository {
       }
       const page = await transaction.facebookPage.update({
         where: { id: input.id },
-        data: { isActive: input.isActive },
+        data: {
+          isActive: input.isActive,
+          ...(!current.isActive &&
+          input.isActive &&
+          current.liveCutoverAt === null
+            ? { liveCutoverAt: new Date() }
+            : {}),
+        },
         select: pageConfigurationSelection,
       });
       if (current.isActive !== input.isActive) {

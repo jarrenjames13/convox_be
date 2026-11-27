@@ -13,8 +13,10 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiAcceptedResponse,
   ApiBearerAuth,
   ApiCreatedResponse,
+  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -33,6 +35,11 @@ import {
 } from '../../../../core/security/permissions';
 import { PermissionsGuard } from '../../../../core/security/permissions.guard';
 import { FacebookPagesService } from '../../application/facebook-pages.service';
+import { PageHistorySyncService } from '../../application/page-history-sync.service';
+import {
+  PageHistorySyncRunResponseDto,
+  RequestPageHistorySyncDto,
+} from './dto/page-history-sync.dto';
 import { AssignPageAgentDto } from './dto/page-agent.dto';
 import {
   CreateFacebookPageDto,
@@ -53,7 +60,10 @@ import {
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('v1/pages')
 export class FacebookPagesController {
-  constructor(private readonly pages: FacebookPagesService) {}
+  constructor(
+    private readonly pages: FacebookPagesService,
+    private readonly historySync: PageHistorySyncService,
+  ) {}
 
   @Get()
   @RequirePermissions(Permission.PagesRead)
@@ -156,6 +166,80 @@ export class FacebookPagesController {
     return this.pages.setActive({
       ...dto,
       pageId,
+      actorUserId: actor.id,
+      ipAddress: request.ip,
+      userAgent: request.headers['user-agent'],
+    });
+  }
+
+  @Post(':pageId/sync')
+  @RequirePermissions(Permission.PagesConfigure)
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiAcceptedResponse({ type: PageHistorySyncRunResponseDto })
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
+  @ApiOperation({ summary: 'Request a bounded Page history sync batch' })
+  requestHistorySync(
+    @Param('pageId') pageId: string,
+    @Body() dto: RequestPageHistorySyncDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() request: Request,
+  ) {
+    return this.historySync.requestRun({
+      pageId,
+      mode: dto.mode,
+      actorUserId: actor.id,
+      ipAddress: request.ip,
+      userAgent: request.headers['user-agent'],
+    });
+  }
+
+  @Get(':pageId/sync-runs/:runId')
+  @RequirePermissions(Permission.PagesConfigure)
+  @ApiOkResponse({ type: PageHistorySyncRunResponseDto })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
+  @ApiOperation({ summary: 'Get sanitized Page history sync status' })
+  getHistorySyncRun(
+    @Param('pageId') pageId: string,
+    @Param('runId') runId: string,
+  ) {
+    return this.historySync.getRun(pageId, runId);
+  }
+
+  @Get(':pageId/sync-runs')
+  @RequirePermissions(Permission.PagesConfigure)
+  @ApiOkResponse({ type: PageHistorySyncRunResponseDto, isArray: true })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
+  @ApiOperation({ summary: 'List the latest Page history sync runs' })
+  listHistorySyncRuns(@Param('pageId') pageId: string) {
+    return this.historySync.listRuns(pageId);
+  }
+
+  @Post(':pageId/sync-runs/:runId/replay')
+  @RequirePermissions(Permission.PagesConfigure)
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiAcceptedResponse({ type: PageHistorySyncRunResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
+  @ApiOperation({ summary: 'Replay a failed Page history sync run' })
+  replayHistorySyncRun(
+    @Param('pageId') pageId: string,
+    @Param('runId') runId: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() request: Request,
+  ) {
+    return this.historySync.replayFailedRun({
+      pageId,
+      runId,
       actorUserId: actor.id,
       ipAddress: request.ip,
       userAgent: request.headers['user-agent'],

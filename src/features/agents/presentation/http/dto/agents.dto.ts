@@ -30,7 +30,22 @@ export class CreateAgentDto {
 }
 
 export class UpdateAgentDto {
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  firstName?: string;
+
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  lastName?: string;
+
+  /** Legacy compatibility: new clients should send firstName and lastName. */
+  @ApiPropertyOptional({ deprecated: true, maxLength: 160 })
   @IsOptional()
   @IsString()
   @MinLength(1)

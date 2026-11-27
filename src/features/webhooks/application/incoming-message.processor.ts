@@ -17,7 +17,10 @@ export class IncomingMessageProcessor {
   ) {}
 
   async process(message: NormalizedIncomingMessage): Promise<void> {
-    const result = await this.repository.processMessage(message);
+    const result =
+      message.direction === 'OUTBOUND' || message.senderType === 'PAGE'
+        ? await this.repository.processPageMessage(message)
+        : await this.repository.processMessage(message);
     if (result.duplicate) return;
 
     const conversationEvent = {

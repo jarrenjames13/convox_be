@@ -1,9 +1,18 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpStatus,
+  Inject,
+  Injectable,
+} from '@nestjs/common';
 import { PresenceStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { REALTIME_PUBLISHER } from '../../../core/realtime/realtime-publisher.port';
 import type { RealtimePublisher } from '../../../core/realtime/realtime-publisher.port';
 import { ApplicationException } from '../../../core/common/application.exception';
+import {
+  composeFullName,
+  splitFullName,
+} from '../../../core/common/user-name.util';
 import { generateTemporaryPassword } from '../../../core/security/generated-password';
 import { AGENTS_REPOSITORY } from './agents-repository.port';
 import type {
@@ -58,7 +67,10 @@ export class AgentsService {
   }
 
   async update(input: UpdateAgentInput) {
-    const agent = await this.repository.update(input);
+    const agent = await this.repository.update({
+      ...input,
+      ...updatedName(input),
+    });
     if (!agent)
       throw new ApplicationException(
         'AGENT_NOT_FOUND',
@@ -104,6 +116,36 @@ export class AgentsService {
     });
     return agent;
   }
+}
+
+function updatedName(input: UpdateAgentInput): {
+  firstName?: string;
+  lastName?: string | null;
+  fullName?: string;
+} {
+  if (input.firstName !== undefined || input.lastName !== undefined) {
+    const firstName = input.firstName?.trim() ?? '';
+    const lastName = input.lastName?.trim() ?? '';
+    const fullName = composeFullName(firstName, lastName);
+    if (!firstName || !lastName || !fullName || fullName.length > 160) {
+      throw new BadRequestException(
+        'First and last name are required and must fit within 160 characters.',
+      );
+    }
+    return { firstName, lastName, fullName };
+  }
+  if (input.fullName !== undefined) {
+    const names = splitFullName(input.fullName);
+    if (!names.firstName || !names.fullName || names.fullName.length > 160) {
+      throw new BadRequestException('A valid name is required.');
+    }
+    return {
+      firstName: names.firstName,
+      lastName: names.lastName,
+      fullName: names.fullName,
+    };
+  }
+  return {};
 }
 
 function isUniqueConstraint(error: unknown): boolean {

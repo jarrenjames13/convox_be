@@ -18,6 +18,10 @@ import type {
   RefreshTokenRecordInput,
 } from './auth-repository.port';
 import { ApplicationException } from '../../../core/common/application.exception';
+import {
+  composeFullName,
+  splitFullName,
+} from '../../../core/common/user-name.util';
 
 export interface RequestMetadata {
   userAgent?: string;
@@ -34,7 +38,10 @@ export interface TokenResponse {
 
 export interface OnboardingInput {
   userId: string;
-  fullName: string;
+  firstName?: string;
+  lastName?: string;
+  /** @deprecated Send firstName and lastName. */
+  fullName?: string;
   preferredName?: string;
   email: string;
   currentPassword: string;
@@ -146,8 +153,7 @@ export class AuthService {
       throw new BadRequestException(
         'New password must differ from current password.',
       );
-    if (!input.fullName.trim())
-      throw new BadRequestException('Full name is required.');
+    const name = onboardingName(input);
     if (!isPasswordCompliant(input.newPassword))
       throw new BadRequestException(PASSWORD_RULE_MESSAGE);
 
@@ -157,7 +163,9 @@ export class AuthService {
       id: current.id,
       username: current.username,
       email: input.email.trim().toLowerCase(),
-      fullName: input.fullName.trim(),
+      firstName: name.firstName,
+      lastName: name.lastName,
+      fullName: name.fullName,
       preferredName: input.preferredName?.trim() || null,
       role: current.role,
       isActive: current.isActive,
@@ -170,7 +178,9 @@ export class AuthService {
       completed = await this.repository.completeOnboarding({
         userId: current.id,
         expectedPasswordHash: current.passwordHash,
-        fullName: nextIdentity.fullName ?? '',
+        firstName: name.firstName,
+        lastName: name.lastName,
+        fullName: name.fullName,
         preferredName: nextIdentity.preferredName,
         email: nextIdentity.email ?? '',
         passwordHash: await argon2.hash(input.newPassword),
@@ -303,11 +313,44 @@ function toPublicIdentity(user: AuthIdentity): PublicAuthIdentity {
     id: user.id,
     username: user.username,
     email: user.email,
+    firstName: user.firstName,
+    lastName: user.lastName,
     fullName: user.fullName,
     preferredName: user.preferredName,
     role: user.role,
     isActive: user.isActive,
     mustChangePassword: user.mustChangePassword,
+  };
+}
+
+function onboardingName(input: OnboardingInput): {
+  firstName: string;
+  lastName: string | null;
+  fullName: string;
+} {
+  if (input.firstName !== undefined || input.lastName !== undefined) {
+    const firstName = input.firstName?.trim() ?? '';
+    const lastName = input.lastName?.trim() ?? '';
+    if (!firstName || !lastName) {
+      throw new BadRequestException('First name and last name are required.');
+    }
+    const fullName = composeFullName(firstName, lastName);
+    if (!fullName || fullName.length > 160) {
+      throw new BadRequestException(
+        'First and last name must fit within 160 characters.',
+      );
+    }
+    return { firstName, lastName, fullName };
+  }
+
+  const legacy = splitFullName(input.fullName);
+  if (!legacy.firstName || !legacy.fullName) {
+    throw new BadRequestException('First name and last name are required.');
+  }
+  return {
+    firstName: legacy.firstName,
+    lastName: legacy.lastName,
+    fullName: legacy.fullName,
   };
 }
 

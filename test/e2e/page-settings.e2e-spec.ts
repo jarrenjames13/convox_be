@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import { PageSyncMode, PageSyncStatus } from '@prisma/client';
 import { PrismaService } from '../../src/core/database/prisma.service';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/core/config/configure-app';
@@ -207,6 +208,22 @@ describe('Facebook Page configuration (E2E)', () => {
       .expect(200);
 
     const pageIdA = pageA.id;
+    const activeSyncRun = await prisma.pageSyncRun.create({
+      data: {
+        pageId: pageIdA,
+        mode: PageSyncMode.RECONCILIATION,
+        status: PageSyncStatus.QUEUED,
+        cutoffAtSnapshot: pageA.cutoffAt,
+      },
+      select: { id: true },
+    });
+    await appRequest()
+      .patch(`/api/v1/pages/${pageIdA}`)
+      .set(bearer(superAdminToken))
+      .send({ conversationStartDate: '2026-01-02' })
+      .expect(409);
+    await prisma.pageSyncRun.delete({ where: { id: activeSyncRun.id } });
+
     const cutoff = new Date('2025-12-31T16:00:00.000Z');
     const beforeCutoff = new Date(cutoff.getTime() - 1_000);
     await sendWebhook(pageMetaIds[0], `before-${suffix}`, beforeCutoff);
@@ -387,6 +404,7 @@ function mockConnectionCheck(checkedAppId: string) {
             'pages_manage_metadata',
             'pages_messaging',
             'pages_read_engagement',
+            'pages_show_list',
           ],
         },
       },

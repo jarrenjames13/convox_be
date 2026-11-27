@@ -81,10 +81,42 @@ enum PageConnectionStatus {
   @@map("page_connection_status")
 }
 
+enum PageSyncMode {
+  INITIAL_BACKFILL
+  BACKFILL
+  RECONCILIATION
+
+  @@map("page_sync_mode")
+}
+
+enum PageSyncStatus {
+  QUEUED
+  RUNNING
+  COOLDOWN
+  COMPLETED
+  PARTIAL
+  FAILED
+
+  @@map("page_sync_status")
+}
+
+enum WebhookReceiptStatus {
+  PENDING
+  QUEUED
+  PROCESSING
+  PROCESSED
+  IGNORED
+  FAILED
+
+  @@map("webhook_receipt_status")
+}
+
 model User {
   id                    String                   @id @default(uuid()) @db.Uuid
   username              String                   @unique @db.Citext
   email                 String?                  @unique @db.Citext
+  firstName             String?                  @map("first_name") @db.VarChar(160)
+  lastName              String?                  @map("last_name") @db.VarChar(160)
   passwordHash          String                   @map("password_hash") @db.VarChar(255)
   fullName              String?                  @map("full_name") @db.VarChar(160)
   preferredName         String?                  @map("preferred_name") @db.VarChar(160)
@@ -146,25 +178,28 @@ model AgentProfile {
 }
 
 model FacebookPage {
-  id                    String               @id @default(uuid()) @db.Uuid
-  metaPageId            String               @unique @map("meta_page_id") @db.VarChar(128)
-  name                  String               @db.VarChar(200)
-  category              String?              @db.VarChar(160)
-  isActive              Boolean              @default(true) @map("is_active")
-  credentialRef         String?              @unique @map("credential_ref") @db.VarChar(128)
-  conversationStartDate DateTime?            @map("conversation_start_date") @db.Date
-  timeZone              String               @default("Asia/Manila") @map("time_zone") @db.VarChar(64)
-  cutoffAt              DateTime?            @map("cutoff_at") @db.Timestamptz(6)
-  connectionStatus      PageConnectionStatus @default(UNCHECKED) @map("connection_status")
-  lastConnectionCheckAt DateTime?            @map("last_connection_check_at") @db.Timestamptz(6)
-  lastSyncAt            DateTime?            @map("last_sync_at") @db.Timestamptz(6)
-  backfillPending       Boolean              @default(false) @map("backfill_pending")
-  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
-  credential            PageCredential?      @relation(fields: [credentialRef], references: [secretRef], onDelete: SetNull)
+  id                    String                 @id @default(uuid()) @db.Uuid
+  metaPageId            String                 @unique @map("meta_page_id") @db.VarChar(128)
+  name                  String                 @db.VarChar(200)
+  category              String?                @db.VarChar(160)
+  isActive              Boolean                @default(true) @map("is_active")
+  credentialRef         String?                @unique @map("credential_ref") @db.VarChar(128)
+  conversationStartDate DateTime?              @map("conversation_start_date") @db.Date
+  timeZone              String                 @default("Asia/Manila") @map("time_zone") @db.VarChar(64)
+  cutoffAt              DateTime?              @map("cutoff_at") @db.Timestamptz(6)
+  connectionStatus      PageConnectionStatus   @default(UNCHECKED) @map("connection_status")
+  lastConnectionCheckAt DateTime?              @map("last_connection_check_at") @db.Timestamptz(6)
+  lastSyncAt            DateTime?              @map("last_sync_at") @db.Timestamptz(6)
+  liveCutoverAt         DateTime?              @map("live_cutover_at") @db.Timestamptz(6)
+  backfillPending       Boolean                @default(false) @map("backfill_pending")
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  credential            PageCredential?        @relation(fields: [credentialRef], references: [secretRef], onDelete: SetNull)
   agents                PageAgent[]
   contacts              Contact[]
   conversations         Conversation[]
+  syncRuns              PageSyncRun[]
+  conversationSyncs     PageConversationSync[]
   routingState          RoutingState?
 
   @@map("facebook_pages")
@@ -232,12 +267,81 @@ model Conversation {
   contact            Contact                  @relation(fields: [contactId], references: [id], onDelete: Cascade)
   assignedAgent      User?                    @relation("AssignedAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
   messages           Message[]
+  historySync        PageConversationSync?
   assignments        ConversationAssignment[]
 
+  @@unique([pageId, metaConversationId])
   @@index([pageId, status, lastMessageAt])
   @@index([assignedAgentId, status, lastMessageAt])
   @@index([contactId, status])
   @@map("conversations")
+}
+
+model PageSyncRun {
+  id                        String         @id @default(uuid()) @db.Uuid
+  pageId                    String         @map("page_id") @db.Uuid
+  mode                      PageSyncMode
+  status                    PageSyncStatus @default(QUEUED)
+  cutoffAtSnapshot          DateTime?      @map("cutoff_at_snapshot") @db.Timestamptz(6)
+  conversationCursor        String?        @map("conversation_cursor") @db.Text
+  currentMetaConversationId String?        @map("current_meta_conversation_id") @db.VarChar(160)
+  messagesCursor            String?        @map("messages_cursor") @db.Text
+  pagesScanned              Int            @default(0) @map("pages_scanned")
+  conversationsScanned      Int            @default(0) @map("conversations_scanned")
+  conversationsImported     Int            @default(0) @map("conversations_imported")
+  messagesImported          Int            @default(0) @map("messages_imported")
+  messagesSkipped           Int            @default(0) @map("messages_skipped")
+  hasMore                   Boolean        @default(false) @map("has_more")
+  attempts                  Int            @default(0)
+  lastErrorCode             String?        @map("last_error_code") @db.VarChar(120)
+  requestedByUserId         String?        @map("requested_by_user_id") @db.Uuid
+  startedAt                 DateTime?      @map("started_at") @db.Timestamptz(6)
+  completedAt               DateTime?      @map("completed_at") @db.Timestamptz(6)
+  createdAt                 DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  page                      FacebookPage   @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId, createdAt])
+  @@index([status, createdAt])
+  @@map("page_sync_runs")
+}
+
+model PageConversationSync {
+  pageId             String       @map("page_id") @db.Uuid
+  metaConversationId String       @map("meta_conversation_id") @db.VarChar(160)
+  conversationId     String       @unique @map("conversation_id") @db.Uuid
+  metaUpdatedAt      DateTime?    @map("meta_updated_at") @db.Timestamptz(6)
+  historyComplete    Boolean      @default(false) @map("history_complete")
+  messageCount       Int          @default(0) @map("message_count")
+  lastErrorCode      String?      @map("last_error_code") @db.VarChar(120)
+  syncedAt           DateTime?    @map("synced_at") @db.Timestamptz(6)
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  page               FacebookPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  conversation       Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@id([pageId, metaConversationId])
+  @@index([pageId, metaUpdatedAt])
+  @@map("page_conversation_syncs")
+}
+
+model WebhookEventReceipt {
+  id             String               @id @default(uuid()) @db.Uuid
+  pageMetaId     String               @map("page_meta_id") @db.VarChar(128)
+  metaMessageId  String               @map("meta_message_id") @db.VarChar(200)
+  eventTimestamp DateTime             @map("event_timestamp") @db.Timestamptz(6)
+  payload        Json?                @db.JsonB
+  status         WebhookReceiptStatus @default(PENDING)
+  attempts       Int                  @default(0)
+  lastErrorCode  String?              @map("last_error_code") @db.VarChar(120)
+  receivedAt     DateTime             @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt    DateTime?            @map("processed_at") @db.Timestamptz(6)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([pageMetaId, metaMessageId])
+  @@index([status, createdAt])
+  @@map("webhook_event_receipts")
 }
 
 model Message {

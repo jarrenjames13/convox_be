@@ -1,6 +1,15 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpStatus,
+  Inject,
+  Injectable,
+} from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { ApplicationException } from '../../../core/common/application.exception';
+import {
+  composeFullName,
+  splitFullName,
+} from '../../../core/common/user-name.util';
 import { generateTemporaryPassword } from '../../../core/security/generated-password';
 import { USERS_REPOSITORY } from './users-repository.port';
 import type { UsersRepository } from './users-repository.port';
@@ -37,11 +46,14 @@ export class UsersService {
   }
   async updateAdmin(input: {
     id: string;
+    firstName?: string;
+    lastName?: string;
     fullName?: string;
     isActive?: boolean;
     actorId: string;
   }) {
-    const admin = await this.repository.updateAdmin(input);
+    const names = updatedName(input);
+    const admin = await this.repository.updateAdmin({ ...input, ...names });
     if (!admin)
       throw new ApplicationException(
         'USER_NOT_FOUND',
@@ -50,6 +62,40 @@ export class UsersService {
       );
     return admin;
   }
+}
+
+function updatedName(input: {
+  firstName?: string;
+  lastName?: string;
+  fullName?: string;
+}): {
+  firstName?: string;
+  lastName?: string | null;
+  fullName?: string;
+} {
+  if (input.firstName !== undefined || input.lastName !== undefined) {
+    const firstName = input.firstName?.trim() ?? '';
+    const lastName = input.lastName?.trim() ?? '';
+    const fullName = composeFullName(firstName, lastName);
+    if (!firstName || !lastName || !fullName || fullName.length > 160) {
+      throw new BadRequestException(
+        'First and last name are required and must fit within 160 characters.',
+      );
+    }
+    return { firstName, lastName, fullName };
+  }
+  if (input.fullName !== undefined) {
+    const names = splitFullName(input.fullName);
+    if (!names.firstName || !names.fullName || names.fullName.length > 160) {
+      throw new BadRequestException('A valid name is required.');
+    }
+    return {
+      firstName: names.firstName,
+      lastName: names.lastName,
+      fullName: names.fullName,
+    };
+  }
+  return {};
 }
 
 function isUniqueConstraintError(error: unknown): boolean {

@@ -79,6 +79,7 @@ export interface PagesRepository {
     | { status: 'updated'; page: PageConfiguration }
     | { status: 'missing' }
     | { status: 'backfill_confirmation_required' }
+    | { status: 'sync_active' }
   >;
   updatePageConnectionCheck(input: {
     id: string;

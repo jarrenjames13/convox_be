@@ -15,6 +15,13 @@ export class AuthIdentityResponseDto {
   })
   email!: string | null;
 
+  @ApiProperty({ example: 'Alex', nullable: true })
+  firstName!: string | null;
+
+  @ApiProperty({ example: 'Agent', nullable: true })
+  lastName!: string | null;
+
+  /** Derived compatibility field. */
   @ApiProperty({ example: 'Alex Agent', nullable: true })
   fullName!: string | null;
 

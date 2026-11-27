@@ -1433,6 +1433,329 @@
         ]
       }
     },
+    "/api/v1/pages/{pageId}/sync": {
+      "post": {
+        "operationId": "FacebookPagesController_requestHistorySync",
+        "parameters": [
+          {
+            "name": "pageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestPageHistorySyncDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageHistorySyncRunResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Request a bounded Page history sync batch",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{pageId}/sync-runs/{runId}": {
+      "get": {
+        "operationId": "FacebookPagesController_getHistorySyncRun",
+        "parameters": [
+          {
+            "name": "pageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "runId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageHistorySyncRunResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get sanitized Page history sync status",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{pageId}/sync-runs": {
+      "get": {
+        "operationId": "FacebookPagesController_listHistorySyncRuns",
+        "parameters": [
+          {
+            "name": "pageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PageHistorySyncRunResponseDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the latest Page history sync runs",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{pageId}/sync-runs/{runId}/replay": {
+      "post": {
+        "operationId": "FacebookPagesController_replayHistorySyncRun",
+        "parameters": [
+          {
+            "name": "pageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "runId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageHistorySyncRunResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replay a failed Page history sync run",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
     "/api/v1/pages/{pageId}/agents": {
       "get": {
         "operationId": "FacebookPagesController_listAgents",
@@ -1655,6 +1978,149 @@
           }
         ],
         "summary": "Remove an agent from a Facebook Page",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{pageId}/webhook-failures": {
+      "get": {
+        "operationId": "WebhookReceiptReviewController_list",
+        "parameters": [
+          {
+            "name": "pageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookReceiptFailureResponseDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List failed webhook events without message content",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{pageId}/webhook-failures/{receiptId}/replay": {
+      "post": {
+        "operationId": "WebhookReceiptReviewController_replay",
+        "parameters": [
+          {
+            "name": "pageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "receiptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookReceiptReplayResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replay a failed webhook event",
         "tags": [
           "pages"
         ]
@@ -2491,6 +2957,16 @@
             "example": "agent@example.com",
             "nullable": true
           },
+          "firstName": {
+            "type": "object",
+            "example": "Alex",
+            "nullable": true
+          },
+          "lastName": {
+            "type": "object",
+            "example": "Agent",
+            "nullable": true
+          },
           "fullName": {
             "type": "object",
             "example": "Alex Agent",
@@ -2519,6 +2995,8 @@
           "id",
           "username",
           "email",
+          "firstName",
+          "lastName",
           "fullName",
           "preferredName",
           "role",
@@ -2662,10 +3140,21 @@
       "OnboardingDto": {
         "type": "object",
         "properties": {
+          "firstName": {
+            "type": "string",
+            "example": "Alex",
+            "maxLength": 160
+          },
+          "lastName": {
+            "type": "string",
+            "example": "Agent",
+            "maxLength": 160
+          },
           "fullName": {
             "type": "string",
             "example": "Alex Agent",
-            "maxLength": 160
+            "maxLength": 160,
+            "deprecated": true
           },
           "preferredName": {
             "type": "string",
@@ -2697,7 +3186,6 @@
           }
         },
         "required": [
-          "fullName",
           "email",
           "currentPassword",
           "newPassword",
@@ -2763,6 +3251,14 @@
             "format": "email",
             "nullable": true
           },
+          "firstName": {
+            "type": "object",
+            "nullable": true
+          },
+          "lastName": {
+            "type": "object",
+            "nullable": true
+          },
           "fullName": {
             "type": "object",
             "nullable": true
@@ -2789,6 +3285,8 @@
           "id",
           "username",
           "email",
+          "firstName",
+          "lastName",
           "fullName",
           "preferredName",
           "role",
@@ -2920,8 +3418,18 @@
       "UpdateAgentDto": {
         "type": "object",
         "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "lastName": {
+            "type": "string",
+            "maxLength": 160
+          },
           "fullName": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true,
+            "maxLength": 160
           },
           "maxActiveConversations": {
             "type": "number",
@@ -3176,6 +3684,134 @@
           "isActive"
         ]
       },
+      "PageSyncMode": {
+        "type": "string",
+        "enum": [
+          "INITIAL_BACKFILL",
+          "BACKFILL",
+          "RECONCILIATION"
+        ]
+      },
+      "RequestPageHistorySyncDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PageSyncMode"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "PageSyncStatus": {
+        "type": "string",
+        "enum": [
+          "QUEUED",
+          "RUNNING",
+          "COOLDOWN",
+          "COMPLETED",
+          "PARTIAL",
+          "FAILED"
+        ]
+      },
+      "PageHistorySyncRunResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PageSyncMode"
+              }
+            ]
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PageSyncStatus"
+              }
+            ]
+          },
+          "cutoffAtSnapshot": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "pagesScanned": {
+            "type": "number"
+          },
+          "conversationsScanned": {
+            "type": "number"
+          },
+          "conversationsImported": {
+            "type": "number"
+          },
+          "messagesImported": {
+            "type": "number"
+          },
+          "messagesSkipped": {
+            "type": "number"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "attempts": {
+            "type": "number"
+          },
+          "lastErrorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "pageId",
+          "mode",
+          "status",
+          "cutoffAtSnapshot",
+          "pagesScanned",
+          "conversationsScanned",
+          "conversationsImported",
+          "messagesImported",
+          "messagesSkipped",
+          "hasMore",
+          "attempts",
+          "lastErrorCode",
+          "startedAt",
+          "completedAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
       "PageAgentUserResponseDto": {
         "type": "object",
         "properties": {
@@ -3335,6 +3971,66 @@
           "pageId",
           "agentId",
           "removed"
+        ]
+      },
+      "WebhookReceiptFailureResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "metaMessageId": {
+            "type": "string"
+          },
+          "eventTimestamp": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "FAILED"
+            ]
+          },
+          "attempts": {
+            "type": "number"
+          },
+          "lastErrorCode": {
+            "type": "object",
+            "nullable": true
+          },
+          "receivedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "metaMessageId",
+          "eventTimestamp",
+          "status",
+          "attempts",
+          "lastErrorCode",
+          "receivedAt"
+        ]
+      },
+      "WebhookReceiptReplayResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "accepted"
+            ]
+          },
+          "queued": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "queued"
         ]
       },
       "Object": {
@@ -4065,6 +4761,14 @@
             "type": "object",
             "nullable": true
           },
+          "firstName": {
+            "type": "object",
+            "nullable": true
+          },
+          "lastName": {
+            "type": "object",
+            "nullable": true
+          },
           "fullName": {
             "type": "object",
             "nullable": true
@@ -4090,6 +4794,8 @@
           "id",
           "username",
           "email",
+          "firstName",
+          "lastName",
           "fullName",
           "preferredName",
           "role",
@@ -4130,8 +4836,18 @@
       "UpdateAdminDto": {
         "type": "object",
         "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "lastName": {
+            "type": "string",
+            "maxLength": 160
+          },
           "fullName": {
-            "type": "string"
+            "type": "string",
+            "deprecated": true,
+            "maxLength": 160
           },
           "isActive": {
             "type": "boolean"

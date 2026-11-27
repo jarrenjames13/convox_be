@@ -9,12 +9,34 @@ import {
 } from 'class-validator';
 
 export class OnboardingDto {
-  @ApiProperty({ example: 'Alex Agent', maxLength: 160 })
+  @ApiPropertyOptional({ example: 'Alex', maxLength: 160 })
+  @IsOptional()
   @IsString()
   @MinLength(1)
   @MaxLength(160)
   @Matches(/\S/)
-  fullName!: string;
+  firstName?: string;
+
+  @ApiPropertyOptional({ example: 'Agent', maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  @Matches(/\S/)
+  lastName?: string;
+
+  /** Legacy compatibility: new clients should send firstName and lastName. */
+  @ApiPropertyOptional({
+    example: 'Alex Agent',
+    maxLength: 160,
+    deprecated: true,
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  @Matches(/\S/)
+  fullName?: string;
 
   @ApiPropertyOptional({ example: 'Alex', maxLength: 160 })
   @IsOptional()

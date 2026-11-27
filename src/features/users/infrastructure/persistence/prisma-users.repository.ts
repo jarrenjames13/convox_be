@@ -6,6 +6,8 @@ const profileSelect = {
   id: true,
   username: true,
   email: true,
+  firstName: true,
+  lastName: true,
   fullName: true,
   preferredName: true,
   role: true,
@@ -28,6 +30,8 @@ export class PrismaUsersRepository implements UsersRepository {
         data: {
           username: input.username,
           email: null,
+          firstName: null,
+          lastName: null,
           fullName: null,
           preferredName: null,
           passwordHash: input.passwordHash,
@@ -56,7 +60,12 @@ export class PrismaUsersRepository implements UsersRepository {
       if (!found) return null;
       const admin = await tx.user.update({
         where: { id: input.id },
-        data: { fullName: input.fullName, isActive: input.isActive },
+        data: {
+          firstName: input.firstName,
+          lastName: input.lastName,
+          fullName: input.fullName,
+          isActive: input.isActive,
+        },
         select: profileSelect,
       });
       if (input.isActive === false)
