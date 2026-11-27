@@ -38,14 +38,15 @@ The requirements source is the workspace [Messenger round-robin plan](../../../d
 
 ## Slice 4 — Facebook account linking and linked-account sign-in
 
-- [ ] Bind linking to the signed-in account or a single-use expiring invitation; validate OAuth state and exchange/inspect tokens server-side.
-- [ ] Store a unique Meta app/user identity pair; reject replayed callbacks and identities linked to another account; keep link and sign-in callback intents separate.
-- [ ] Allow linking during or after onboarding for every role; never use email matching or public callback provisioning to link or create accounts.
-- [ ] Add Facebook sign-in only for existing active linked accounts with completed onboarding; return the same failure for unlinked and disabled accounts.
-- [ ] Keep Page connection permissions in the administrator flow and retain password sign-in when Facebook is unavailable or unlinked.
-- [ ] Verify callback expiry/replay, identity collision, unlinking, token validation, and live Meta Login for Business configuration before rollout.
+- [x] Bind linking to the signed-in account, including a limited onboarding session; validate expiring single-use OAuth state and exchange/inspect tokens server-side.
+- [x] Store a unique Meta app/user identity pair; reject replayed callbacks and identities linked to another account; keep link and sign-in callback intents separate.
+- [x] Allow linking during and after onboarding for Super Admin, Admin, and Agent; never use email matching or public callback provisioning to link or create accounts.
+- [x] Add Facebook sign-in only for existing active linked accounts with completed onboarding; return the same failure for unlinked, disabled, and onboarding-pending accounts.
+- [x] Keep Page connection permissions in the administrator flow and retain password sign-in when Facebook is unavailable or unlinked. The identity flow requests only `public_profile` without a Business configuration; Business permissions remain controlled by the Meta configuration and require live review.
+- [x] Verify callback expiry/replay, identity collision, unlinking, token app/user/validity checks, and one-time ticket redemption with mocked provider responses.
+- [ ] Verify the deployed Meta Login for Business configuration and token exchange with a real test app/account before rollout.
 
-**Status:** Not started. **Tests/results:** pending. **External blockers:** Meta app credentials and a test login configuration are required for live verification. **Implementation commits:** pending.
+**Status:** Implementation complete; live Meta rollout verification remains open. **Tests/results:** Backend typecheck, lint, build, OpenAPI generation, Prisma validation, and unit tests (5 suites / 27 tests) passed. Against isolated PostgreSQL and Redis, `db:deploy` passed, integration tests passed (9), and E2E suites passed (3 suites / 13 tests), including all three roles, pending-session linking, state expiry/replay, identity collisions, token app/user/validity checks, indistinguishable login failures, no email matching/provisioning, one-time session tickets, and unlinking. Frontend typecheck, lint, and production build passed. Browser acceptance verified the sign-in screen and a signed-in Agent's Account & Linking page; Link Facebook opened the OAuth popup and showed the generic fallback when the synthetic Meta app ID was rejected. No Facebook credentials were entered. **External blockers:** No real Meta app credentials, Login for Business configuration, or test account are available, so live provider exchange and the deployed permission configuration remain unverified. **Implementation commits:** frontend `0276bf6`; backend `a3f5649`.
 
 ## Slice 5 — Super Admin Page configuration, Page credentials, import dates, and agent memberships
 
