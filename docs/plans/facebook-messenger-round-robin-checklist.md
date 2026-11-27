@@ -10,7 +10,7 @@ The requirements source is the workspace [Messenger round-robin plan](../../../d
 - [x] Initialize the empty local `convox_fe/` checkout on `main` and configure its `origin`.
 - [x] Create this plan-derived checklist with one section per requested slice.
 
-**Status:** Complete. **Verification:** read-only Git status/remotes; GitHub repository metadata and branch lookup; no code tests apply. Git CLI could not resolve `github.com`; no network clone or push was attempted. The backend `.env.example` change is preserved and will be staged with the matching feature work. **Blockers:** upstream frontend is empty; local Git network access is unavailable. **Implementation commits:** frontend `630bd8f`; backend checklist commit SHA will be recorded in the follow-up checklist update.
+**Status:** Complete. **Verification:** read-only Git status/remotes; GitHub repository metadata and branch lookup; no code tests apply. Git CLI could not resolve `github.com`; no network clone or push was attempted. The backend `.env.example` change is preserved and will be staged with the matching feature work. **Blockers:** upstream frontend is empty; local Git network access is unavailable. **Implementation commits:** frontend `630bd8f`; backend `90e00a0`.
 
 ## Slice 2 — Backend API contracts and frontend shell
 
