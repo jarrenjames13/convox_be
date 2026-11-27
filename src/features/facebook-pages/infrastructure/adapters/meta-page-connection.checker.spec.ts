@@ -16,6 +16,7 @@ describe('MetaPageConnectionChecker', () => {
             expires_at: Math.floor(Date.now() / 1000) + 3600,
             scopes: [
               'pages_manage_metadata',
+              'pages_show_list',
               'pages_messaging',
               'pages_read_engagement',
             ],
@@ -96,6 +97,28 @@ describe('MetaPageConnectionChecker', () => {
     ).rejects.toThrow('The Page could not be verified.');
   });
 
+  it('requires pages_show_list to inspect Page webhook subscriptions', async () => {
+    jest.spyOn(axios, 'get').mockResolvedValueOnce({
+      data: {
+        data: {
+          app_id: 'synthetic-app-id',
+          is_valid: true,
+          scopes: [
+            'pages_manage_metadata',
+            'pages_messaging',
+            'pages_read_engagement',
+          ],
+        },
+      },
+    });
+    await expect(
+      makeChecker().checkPage({
+        metaPageId: 'synthetic-page-id',
+        accessToken: 'synthetic-page-token',
+      }),
+    ).rejects.toThrow('The Page could not be verified.');
+  });
+
   it('rejects a Page identity mismatch before checking the subscription', async () => {
     const get = jest.spyOn(axios, 'get');
     get
@@ -106,6 +129,7 @@ describe('MetaPageConnectionChecker', () => {
             is_valid: true,
             scopes: [
               'pages_manage_metadata',
+              'pages_show_list',
               'pages_messaging',
               'pages_read_engagement',
             ],
@@ -135,6 +159,7 @@ describe('MetaPageConnectionChecker', () => {
             is_valid: true,
             scopes: [
               'pages_manage_metadata',
+              'pages_show_list',
               'pages_messaging',
               'pages_read_engagement',
             ],

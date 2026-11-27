@@ -10,6 +10,7 @@ import type {
 
 const REQUIRED_PERMISSIONS = [
   'pages_manage_metadata',
+  'pages_show_list',
   'pages_messaging',
   'pages_read_engagement',
 ];
