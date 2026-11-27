@@ -49,21 +49,30 @@ export class PrismaConversationsRepository implements ConversationsRepository {
   async list(actor: ConversationActor, filters: ConversationFilters) {
     const page = filters.page ?? 1;
     const limit = filters.limit ?? 50;
+    const cutoffVisibility = await this.cutoffVisibilityWhere();
     const where: Prisma.ConversationWhereInput = {
-      ...(actor.role === UserRole.AGENT
-        ? { assignedAgentId: actor.id }
-        : filters.assignedAgentId
-          ? { assignedAgentId: filters.assignedAgentId }
-          : {}),
-      ...(filters.status ? { status: filters.status } : {}),
-      ...(filters.pageId ? { pageId: filters.pageId } : {}),
-      ...(filters.search
-        ? {
-            contact: {
-              displayName: { contains: filters.search, mode: 'insensitive' },
-            },
-          }
-        : {}),
+      AND: [
+        cutoffVisibility,
+        {
+          ...(actor.role === UserRole.AGENT
+            ? { assignedAgentId: actor.id }
+            : filters.assignedAgentId
+              ? { assignedAgentId: filters.assignedAgentId }
+              : {}),
+          ...(filters.status ? { status: filters.status } : {}),
+          ...(filters.pageId ? { pageId: filters.pageId } : {}),
+          ...(filters.search
+            ? {
+                contact: {
+                  displayName: {
+                    contains: filters.search,
+                    mode: 'insensitive',
+                  },
+                },
+              }
+            : {}),
+        },
+      ],
     };
     const [items, total] = await Promise.all([
       this.prisma.conversation.findMany({
@@ -82,10 +91,12 @@ export class PrismaConversationsRepository implements ConversationsRepository {
   }
 
   findById(id: string): Promise<ConversationView | null> {
-    return this.prisma.conversation.findUnique({
-      where: { id },
-      include: detailInclude,
-    });
+    return this.cutoffVisibilityWhere().then((cutoffVisibility) =>
+      this.prisma.conversation.findFirst({
+        where: { AND: [{ id }, cutoffVisibility] },
+        include: detailInclude,
+      }),
+    );
   }
 
   changeStatus(input: {
@@ -97,7 +108,14 @@ export class PrismaConversationsRepository implements ConversationsRepository {
   }): Promise<StatusChangeResult> {
     return this.prisma.$transaction(async (transaction) => {
       const locked = await transaction.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM conversations WHERE id = ${input.conversationId}::uuid FOR UPDATE
+        SELECT c.id FROM conversations c
+        JOIN facebook_pages p ON p.id = c.page_id
+        WHERE c.id = ${input.conversationId}::uuid
+          AND (p.cutoff_at IS NULL OR EXISTS (
+            SELECT 1 FROM messages m
+            WHERE m.conversation_id = c.id AND m.sent_at >= p.cutoff_at
+          ))
+        FOR UPDATE OF c
       `;
       if (!locked.length) return { status: 'missing' };
 
@@ -160,5 +178,19 @@ export class PrismaConversationsRepository implements ConversationsRepository {
       });
       return { status: 'updated', conversation };
     });
+  }
+
+  private async cutoffVisibilityWhere(): Promise<Prisma.ConversationWhereInput> {
+    const pages = await this.prisma.facebookPage.findMany({
+      select: { id: true, cutoffAt: true },
+    });
+    return {
+      OR: pages.map(({ id, cutoffAt }) => ({
+        pageId: id,
+        ...(cutoffAt
+          ? { messages: { some: { sentAt: { gte: cutoffAt } } } }
+          : {}),
+      })),
+    };
   }
 }

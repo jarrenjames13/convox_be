@@ -8,6 +8,7 @@ export enum Permission {
   AgentsManage = 'agents:manage',
   AgentsRead = 'agents:read',
   PagesManage = 'pages:manage',
+  PagesConfigure = 'pages:configure',
   PagesRead = 'pages:read',
   ConversationsViewAll = 'conversations:view_all',
   ConversationsAssign = 'conversations:assign',

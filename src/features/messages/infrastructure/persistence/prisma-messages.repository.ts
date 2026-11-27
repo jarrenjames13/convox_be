@@ -37,7 +37,14 @@ export class PrismaMessagesRepository implements MessagesRepository {
         const conversation = await transaction.conversation.findUnique({
           where: { id: input.conversationId },
           include: {
-            page: { select: { id: true, metaPageId: true, isActive: true } },
+            page: {
+              select: {
+                id: true,
+                metaPageId: true,
+                isActive: true,
+                cutoffAt: true,
+              },
+            },
             contact: { select: { metaPsid: true } },
             messages: {
               where: { direction: 'INBOUND' },
@@ -124,13 +131,23 @@ export class PrismaMessagesRepository implements MessagesRepository {
     before?: string;
     limit: number;
   }) {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: input.conversationId },
+      select: { page: { select: { cutoffAt: true } } },
+    });
+    if (!conversation) return { items: [], nextCursor: null };
+    const cutoffAt = conversation.page.cutoffAt;
     let before: { sentAt: Date; id: string } | undefined;
     if (input.before) {
       const cursor = await this.prisma.message.findUnique({
         where: { id: input.before },
         select: { id: true, sentAt: true, conversationId: true },
       });
-      if (!cursor || cursor.conversationId !== input.conversationId) {
+      if (
+        !cursor ||
+        cursor.conversationId !== input.conversationId ||
+        (cutoffAt && cursor.sentAt < cutoffAt)
+      ) {
         throw new ApplicationException(
           'INVALID_MESSAGE_CURSOR',
           'The message cursor is invalid for this conversation.',
@@ -142,6 +159,7 @@ export class PrismaMessagesRepository implements MessagesRepository {
 
     const where = {
       conversationId: input.conversationId,
+      ...(cutoffAt ? { sentAt: { gte: cutoffAt } } : {}),
       ...(before
         ? {
             OR: [

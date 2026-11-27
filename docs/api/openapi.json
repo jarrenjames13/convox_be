@@ -1068,6 +1068,369 @@
         "tags": [
           "pages"
         ]
+      },
+      "post": {
+        "operationId": "FacebookPagesController_createConfiguration",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFacebookPageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageConfigurationResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Configure a Facebook Page",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/config": {
+      "get": {
+        "operationId": "FacebookPagesController_listConfiguration",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PageConfigurationResponseDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List Page configuration for Super Admin settings",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{pageId}": {
+      "patch": {
+        "operationId": "FacebookPagesController_updateConfiguration",
+        "parameters": [
+          {
+            "name": "pageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFacebookPageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageConfigurationResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update Page settings or rotate its credential",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{pageId}/connection-check": {
+      "post": {
+        "operationId": "FacebookPagesController_checkConnection",
+        "parameters": [
+          {
+            "name": "pageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageConnectionCheckResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Validate Page token, permissions, and webhooks",
+        "tags": [
+          "pages"
+        ]
+      }
+    },
+    "/api/v1/pages/{pageId}/active": {
+      "patch": {
+        "operationId": "FacebookPagesController_setActive",
+        "parameters": [
+          {
+            "name": "pageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFacebookPageActiveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageConfigurationResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Activate or deactivate a Facebook Page",
+        "tags": [
+          "pages"
+        ]
       }
     },
     "/api/v1/pages/{pageId}/agents": {
@@ -2208,15 +2571,23 @@
           "EMAIL_ALREADY_EXISTS",
           "FACEBOOK_PAGE_NOT_CONFIGURED",
           "FACEBOOK_PAGE_NOT_FOUND",
+          "FACEBOOK_PAGE_ALREADY_CONFIGURED",
+          "FACEBOOK_PAGE_CONNECTION_CHECK_FAILED",
+          "FACEBOOK_PAGE_CONFIGURATION_NOT_READY",
+          "INVALID_FACEBOOK_PAGE_CONFIGURATION",
           "FACEBOOK_SEND_FAILED",
           "FACEBOOK_WEBHOOK_SIGNATURE_INVALID",
           "FACEBOOK_WEBHOOK_VERIFICATION_FAILED",
           "FORBIDDEN",
           "INTERNAL_SERVER_ERROR",
           "INVALID_CONVERSATION_STATUS_TRANSITION",
+          "INVALID_CONVERSATION_START_DATE",
+          "INVALID_CONVERSATION_TIME_ZONE",
           "INVALID_MESSAGE_CURSOR",
           "INVALID_META_WEBHOOK_PAYLOAD",
           "NOT_FOUND",
+          "PAGE_BACKFILL_CONFIRMATION_REQUIRED",
+          "PAGE_CREDENTIAL_VAULT_UNAVAILABLE",
           "RATE_LIMITED",
           "REFRESH_TOKEN_REUSED",
           "SERVICE_NOT_READY",
@@ -2610,6 +2981,201 @@
           "updatedAt"
         ]
       },
+      "PageConnectionStatus": {
+        "type": "string",
+        "enum": [
+          "UNCONFIGURED",
+          "UNCHECKED",
+          "HEALTHY",
+          "UNHEALTHY"
+        ]
+      },
+      "PageConfigurationResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "metaPageId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "conversationStartDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "cutoffAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "hasCredentials": {
+            "type": "boolean"
+          },
+          "connectionStatus": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PageConnectionStatus"
+              }
+            ]
+          },
+          "lastConnectionCheckAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastSyncAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "backfillPending": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "metaPageId",
+          "name",
+          "category",
+          "isActive",
+          "conversationStartDate",
+          "timeZone",
+          "cutoffAt",
+          "hasCredentials",
+          "connectionStatus",
+          "lastConnectionCheckAt",
+          "lastSyncAt",
+          "backfillPending",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CreateFacebookPageDto": {
+        "type": "object",
+        "properties": {
+          "metaPageId": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "category": {
+            "type": "object",
+            "maxLength": 160,
+            "nullable": true
+          },
+          "conversationStartDate": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-01-01",
+            "description": "Inclusive local date in the selected Page time zone; cannot be in the future."
+          },
+          "timeZone": {
+            "type": "string",
+            "maxLength": 64,
+            "default": "Asia/Manila"
+          },
+          "accessToken": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "metaPageId",
+          "name",
+          "conversationStartDate",
+          "accessToken"
+        ]
+      },
+      "UpdateFacebookPageDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "category": {
+            "type": "object",
+            "maxLength": 160,
+            "nullable": true
+          },
+          "conversationStartDate": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-01-01",
+            "description": "Inclusive local date in the selected Page time zone; cannot be in the future."
+          },
+          "timeZone": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "accessToken": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 1
+          },
+          "confirmBackfill": {
+            "type": "boolean",
+            "description": "Required when moving the cutoff earlier; records that missing history must be backfilled."
+          }
+        }
+      },
+      "PageConnectionCheckResponseDto": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PageConfigurationResponseDto"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "verified",
+          "message"
+        ]
+      },
+      "SetFacebookPageActiveDto": {
+        "type": "object",
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive"
+        ]
+      },
       "PageAgentUserResponseDto": {
         "type": "object",
         "properties": {
@@ -2618,11 +3184,13 @@
             "format": "uuid"
           },
           "email": {
-            "type": "string",
-            "format": "email"
+            "type": "object",
+            "format": "email",
+            "nullable": true
           },
           "fullName": {
-            "type": "string"
+            "type": "object",
+            "nullable": true
           },
           "isActive": {
             "type": "boolean"

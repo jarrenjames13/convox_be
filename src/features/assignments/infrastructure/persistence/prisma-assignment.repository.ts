@@ -34,7 +34,14 @@ export class PrismaAssignmentRepository implements AssignmentRepository {
     });
     if (!target) return { status: 'conversation_missing', conversationId };
     const locked = await transaction.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM conversations WHERE id = ${conversationId}::uuid FOR UPDATE
+      SELECT c.id FROM conversations c
+      JOIN facebook_pages p ON p.id = c.page_id
+      WHERE c.id = ${conversationId}::uuid
+        AND (p.cutoff_at IS NULL OR EXISTS (
+          SELECT 1 FROM messages m
+          WHERE m.conversation_id = c.id AND m.sent_at >= p.cutoff_at
+        ))
+      FOR UPDATE OF c
     `;
     if (!locked.length)
       return { status: 'conversation_missing', conversationId };
@@ -202,7 +209,14 @@ export class PrismaAssignmentRepository implements AssignmentRepository {
           conversationId: input.conversationId,
         };
       const locked = await transaction.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM conversations WHERE id = ${input.conversationId}::uuid FOR UPDATE
+        SELECT c.id FROM conversations c
+        JOIN facebook_pages p ON p.id = c.page_id
+        WHERE c.id = ${input.conversationId}::uuid
+          AND (p.cutoff_at IS NULL OR EXISTS (
+            SELECT 1 FROM messages m
+            WHERE m.conversation_id = c.id AND m.sent_at >= p.cutoff_at
+          ))
+        FOR UPDATE OF c
       `;
       if (!locked.length) {
         return {

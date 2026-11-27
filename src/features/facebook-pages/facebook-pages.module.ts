@@ -1,8 +1,13 @@
 import { Module } from '@nestjs/common';
-import { FACEBOOK_PAGE_CREDENTIAL_PROVIDER } from './application/facebook-page-credentials.port';
+import {
+  FACEBOOK_PAGE_CONNECTION_CHECKER,
+  FACEBOOK_PAGE_CREDENTIAL_PROVIDER,
+} from './application/facebook-page-credentials.port';
 import { FacebookPagesService } from './application/facebook-pages.service';
 import { PAGES_REPOSITORY } from './application/pages-repository.port';
-import { EnvFacebookPageCredentialProvider } from './infrastructure/adapters/env-facebook-page-credential.provider';
+import { MetaPageConnectionChecker } from './infrastructure/adapters/meta-page-connection.checker';
+import { PageCredentialCipher } from './infrastructure/adapters/page-credential-cipher';
+import { PrismaFacebookPageCredentialProvider } from './infrastructure/adapters/prisma-facebook-page-credential.provider';
 import { PrismaPagesRepository } from './infrastructure/persistence/prisma-pages.repository';
 import { FacebookPagesController } from './presentation/http/facebook-pages.controller';
 
@@ -11,11 +16,17 @@ import { FacebookPagesController } from './presentation/http/facebook-pages.cont
   providers: [
     FacebookPagesService,
     PrismaPagesRepository,
-    EnvFacebookPageCredentialProvider,
+    PageCredentialCipher,
+    PrismaFacebookPageCredentialProvider,
+    MetaPageConnectionChecker,
     { provide: PAGES_REPOSITORY, useExisting: PrismaPagesRepository },
     {
       provide: FACEBOOK_PAGE_CREDENTIAL_PROVIDER,
-      useExisting: EnvFacebookPageCredentialProvider,
+      useExisting: PrismaFacebookPageCredentialProvider,
+    },
+    {
+      provide: FACEBOOK_PAGE_CONNECTION_CHECKER,
+      useExisting: MetaPageConnectionChecker,
     },
   ],
   exports: [FacebookPagesService, FACEBOOK_PAGE_CREDENTIAL_PROVIDER],

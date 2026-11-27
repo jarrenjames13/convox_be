@@ -52,6 +52,17 @@ export class MessagesService {
       },
       async (context, actor) => {
         if (
+          context.page.cutoffAt &&
+          context.latestInboundAt &&
+          context.latestInboundAt < context.page.cutoffAt
+        ) {
+          throw new ApplicationException(
+            'CONVERSATION_NOT_FOUND',
+            'Conversation not found.',
+            HttpStatus.NOT_FOUND,
+          );
+        }
+        if (
           !ROLE_PERMISSIONS[actor.role].has(Permission.ConversationsViewAll) &&
           context.assignedAgentId !== actor.id
         ) {

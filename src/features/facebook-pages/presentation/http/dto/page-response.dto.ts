@@ -30,11 +30,11 @@ export class PageAgentUserResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ format: 'email' })
-  email!: string;
+  @ApiProperty({ format: 'email', nullable: true })
+  email!: string | null;
 
-  @ApiProperty()
-  fullName!: string;
+  @ApiProperty({ nullable: true })
+  fullName!: string | null;
 
   @ApiProperty()
   isActive!: boolean;

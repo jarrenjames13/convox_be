@@ -1,16 +1,313 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { UserRole } from '@prisma/client';
+import { PageConnectionStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../../../../core/database/prisma.service';
 import {
+  PageConfiguration,
+  PageCredentialRecord,
   PageAgentInput,
   PageSummary,
   PagesRepository,
 } from '../../application/pages-repository.port';
 
+const pageConfigurationSelection = {
+  id: true,
+  metaPageId: true,
+  name: true,
+  category: true,
+  isActive: true,
+  conversationStartDate: true,
+  timeZone: true,
+  cutoffAt: true,
+  credentialRef: true,
+  connectionStatus: true,
+  lastConnectionCheckAt: true,
+  lastSyncAt: true,
+  backfillPending: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.FacebookPageSelect;
+
 @Injectable()
 export class PrismaPagesRepository implements PagesRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  listPageConfigurations(): Promise<PageConfiguration[]> {
+    return this.prisma.facebookPage.findMany({
+      select: pageConfigurationSelection,
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  findPageConfiguration(id: string): Promise<PageConfiguration | null> {
+    return this.prisma.facebookPage.findUnique({
+      where: { id },
+      select: pageConfigurationSelection,
+    });
+  }
+
+  findPageCredential(secretRef: string): Promise<PageCredentialRecord | null> {
+    return this.prisma.pageCredential.findUnique({
+      where: { secretRef },
+      select: {
+        secretRef: true,
+        encryptedToken: true,
+        nonce: true,
+        authTag: true,
+      },
+    });
+  }
+
+  createPageConfiguration(input: {
+    metaPageId: string;
+    name: string;
+    category?: string | null;
+    conversationStartDate: Date;
+    timeZone: string;
+    cutoffAt: Date;
+    credential: PageCredentialRecord;
+    actorUserId: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }): Promise<PageConfiguration> {
+    return this.prisma.$transaction(async (transaction) => {
+      await transaction.pageCredential.create({ data: input.credential });
+      const page = await transaction.facebookPage.create({
+        data: {
+          metaPageId: input.metaPageId,
+          name: input.name,
+          category: input.category,
+          isActive: false,
+          credentialRef: input.credential.secretRef,
+          conversationStartDate: input.conversationStartDate,
+          timeZone: input.timeZone,
+          cutoffAt: input.cutoffAt,
+          connectionStatus: PageConnectionStatus.UNCHECKED,
+        },
+        select: pageConfigurationSelection,
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: input.actorUserId,
+          action: 'page.created',
+          resourceType: 'facebook_page',
+          resourceId: page.id,
+          ipAddress: input.ipAddress,
+          userAgent: input.userAgent,
+          metadata: {
+            metaPageId: page.metaPageId,
+            timeZone: page.timeZone,
+            conversationStartDate: input.conversationStartDate
+              .toISOString()
+              .slice(0, 10),
+            credentialConfigured: true,
+          } satisfies Prisma.InputJsonValue,
+        },
+      });
+      return page;
+    });
+  }
+
+  updatePageConfiguration(input: {
+    id: string;
+    name?: string;
+    category?: string | null;
+    conversationStartDate?: Date;
+    timeZone?: string;
+    cutoffAt?: Date;
+    confirmBackfill?: boolean;
+    credential?: PageCredentialRecord;
+    actorUserId: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }): Promise<
+    | { status: 'updated'; page: PageConfiguration }
+    | { status: 'missing' }
+    | { status: 'backfill_confirmation_required' }
+  > {
+    return this.prisma.$transaction(async (transaction) => {
+      const current = await transaction.facebookPage.findUnique({
+        where: { id: input.id },
+        select: {
+          id: true,
+          credentialRef: true,
+          cutoffAt: true,
+          backfillPending: true,
+          name: true,
+          category: true,
+          conversationStartDate: true,
+          timeZone: true,
+        },
+      });
+      if (!current) return { status: 'missing' };
+      const movesCutoffBackwards =
+        input.cutoffAt !== undefined &&
+        current.cutoffAt !== null &&
+        input.cutoffAt < current.cutoffAt;
+      if (movesCutoffBackwards && !input.confirmBackfill) {
+        return { status: 'backfill_confirmation_required' };
+      }
+
+      if (input.credential) {
+        await transaction.pageCredential.create({ data: input.credential });
+      }
+      const page = await transaction.facebookPage.update({
+        where: { id: input.id },
+        data: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.category !== undefined ? { category: input.category } : {}),
+          ...(input.conversationStartDate !== undefined
+            ? { conversationStartDate: input.conversationStartDate }
+            : {}),
+          ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
+          ...(input.cutoffAt !== undefined ? { cutoffAt: input.cutoffAt } : {}),
+          ...(movesCutoffBackwards ? { backfillPending: true } : {}),
+          ...(input.credential
+            ? {
+                credentialRef: input.credential.secretRef,
+                connectionStatus: PageConnectionStatus.UNCHECKED,
+                lastConnectionCheckAt: null,
+                isActive: false,
+              }
+            : {}),
+        },
+        select: pageConfigurationSelection,
+      });
+
+      if (input.credential && current.credentialRef) {
+        await transaction.pageCredential.deleteMany({
+          where: { secretRef: current.credentialRef },
+        });
+      }
+
+      const changedFields = [
+        ...(input.name !== undefined ? ['name'] : []),
+        ...(input.category !== undefined ? ['category'] : []),
+        ...(input.conversationStartDate !== undefined
+          ? ['conversationStartDate']
+          : []),
+        ...(input.timeZone !== undefined ? ['timeZone'] : []),
+        ...(input.cutoffAt !== undefined ? ['cutoffAt'] : []),
+      ];
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: input.actorUserId,
+          action: 'page.updated',
+          resourceType: 'facebook_page',
+          resourceId: input.id,
+          ipAddress: input.ipAddress,
+          userAgent: input.userAgent,
+          metadata: {
+            changedFields,
+            credentialRotated: Boolean(input.credential),
+            cutoffMovedBackwards: movesCutoffBackwards,
+            backfillPending: page.backfillPending,
+          } satisfies Prisma.InputJsonValue,
+        },
+      });
+      return { status: 'updated', page };
+    });
+  }
+
+  updatePageConnectionCheck(input: {
+    id: string;
+    isHealthy: boolean;
+    name?: string;
+    category?: string | null;
+    actorUserId: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }): Promise<PageConfiguration | null> {
+    return this.prisma.$transaction(async (transaction) => {
+      const existing = await transaction.facebookPage.findUnique({
+        where: { id: input.id },
+        select: { id: true },
+      });
+      if (!existing) return null;
+      const page = await transaction.facebookPage.update({
+        where: { id: input.id },
+        data: {
+          connectionStatus: input.isHealthy
+            ? PageConnectionStatus.HEALTHY
+            : PageConnectionStatus.UNHEALTHY,
+          lastConnectionCheckAt: new Date(),
+          ...(!input.isHealthy ? { isActive: false } : {}),
+          ...(input.isHealthy && input.name ? { name: input.name } : {}),
+          ...(input.isHealthy && input.category !== undefined
+            ? { category: input.category }
+            : {}),
+        },
+        select: pageConfigurationSelection,
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: input.actorUserId,
+          action: 'page.connection_checked',
+          resourceType: 'facebook_page',
+          resourceId: input.id,
+          ipAddress: input.ipAddress,
+          userAgent: input.userAgent,
+          metadata: {
+            connectionStatus: page.connectionStatus,
+          } satisfies Prisma.InputJsonValue,
+        },
+      });
+      return page;
+    });
+  }
+
+  setPageActive(input: {
+    id: string;
+    isActive: boolean;
+    actorUserId: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }): Promise<
+    | { status: 'updated'; page: PageConfiguration }
+    | { status: 'missing' }
+    | { status: 'not_ready' }
+  > {
+    return this.prisma.$transaction(async (transaction) => {
+      const current = await transaction.facebookPage.findUnique({
+        where: { id: input.id },
+        select: {
+          isActive: true,
+          credentialRef: true,
+          conversationStartDate: true,
+          cutoffAt: true,
+          connectionStatus: true,
+        },
+      });
+      if (!current) return { status: 'missing' };
+      if (
+        input.isActive &&
+        (!current.credentialRef ||
+          !current.conversationStartDate ||
+          !current.cutoffAt ||
+          current.connectionStatus !== PageConnectionStatus.HEALTHY)
+      ) {
+        return { status: 'not_ready' };
+      }
+      const page = await transaction.facebookPage.update({
+        where: { id: input.id },
+        data: { isActive: input.isActive },
+        select: pageConfigurationSelection,
+      });
+      if (current.isActive !== input.isActive) {
+        await transaction.auditLog.create({
+          data: {
+            actorUserId: input.actorUserId,
+            action: input.isActive ? 'page.activated' : 'page.deactivated',
+            resourceType: 'facebook_page',
+            resourceId: input.id,
+            ipAddress: input.ipAddress,
+            userAgent: input.userAgent,
+          },
+        });
+      }
+      return { status: 'updated', page };
+    });
+  }
 
   listPages(actor: { id: string; role: UserRole }): Promise<PageSummary[]> {
     return this.prisma.facebookPage.findMany({

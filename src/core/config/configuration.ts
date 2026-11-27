@@ -63,6 +63,10 @@ const environmentSchema = z.object({
   META_GRAPH_API_VERSION: z.string().default('v26.0'),
   META_PAGE_ID: optionalSecret,
   META_PAGE_ACCESS_TOKEN: optionalSecret,
+  PAGE_CREDENTIAL_ENCRYPTION_KEY: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().min(32).optional(),
+  ),
   CONVERSATION_REOPEN_WINDOW_HOURS: z.coerce.number().int().min(1).default(24),
   SEED_ADMIN_EMAIL: z.string().email().optional(),
   SEED_ADMIN_PASSWORD: z.string().min(12).optional(),

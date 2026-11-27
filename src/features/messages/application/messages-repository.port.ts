@@ -8,7 +8,12 @@ export interface ReplyContext {
   id: string;
   status: string;
   assignedAgentId: string | null;
-  page: { id: string; metaPageId: string; isActive: boolean };
+  page: {
+    id: string;
+    metaPageId: string;
+    isActive: boolean;
+    cutoffAt: Date | null;
+  };
   contact: { metaPsid: string };
   latestInboundAt: Date | null;
 }

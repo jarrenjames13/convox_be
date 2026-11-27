@@ -72,6 +72,15 @@ enum AssignmentType {
   @@map("assignment_type")
 }
 
+enum PageConnectionStatus {
+  UNCONFIGURED
+  UNCHECKED
+  HEALTHY
+  UNHEALTHY
+
+  @@map("page_connection_status")
+}
+
 model User {
   id                    String                   @id @default(uuid()) @db.Uuid
   username              String                   @unique @db.Citext
@@ -137,19 +146,40 @@ model AgentProfile {
 }
 
 model FacebookPage {
-  id            String         @id @default(uuid()) @db.Uuid
-  metaPageId    String         @unique @map("meta_page_id") @db.VarChar(128)
-  name          String         @db.VarChar(200)
-  category      String?        @db.VarChar(160)
-  isActive      Boolean        @default(true) @map("is_active")
-  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
-  agents        PageAgent[]
-  contacts      Contact[]
-  conversations Conversation[]
-  routingState  RoutingState?
+  id                    String               @id @default(uuid()) @db.Uuid
+  metaPageId            String               @unique @map("meta_page_id") @db.VarChar(128)
+  name                  String               @db.VarChar(200)
+  category              String?              @db.VarChar(160)
+  isActive              Boolean              @default(true) @map("is_active")
+  credentialRef         String?              @unique @map("credential_ref") @db.VarChar(128)
+  conversationStartDate DateTime?            @map("conversation_start_date") @db.Date
+  timeZone              String               @default("Asia/Manila") @map("time_zone") @db.VarChar(64)
+  cutoffAt              DateTime?            @map("cutoff_at") @db.Timestamptz(6)
+  connectionStatus      PageConnectionStatus @default(UNCHECKED) @map("connection_status")
+  lastConnectionCheckAt DateTime?            @map("last_connection_check_at") @db.Timestamptz(6)
+  lastSyncAt            DateTime?            @map("last_sync_at") @db.Timestamptz(6)
+  backfillPending       Boolean              @default(false) @map("backfill_pending")
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  credential            PageCredential?      @relation(fields: [credentialRef], references: [secretRef], onDelete: SetNull)
+  agents                PageAgent[]
+  contacts              Contact[]
+  conversations         Conversation[]
+  routingState          RoutingState?
 
   @@map("facebook_pages")
+}
+
+model PageCredential {
+  secretRef      String        @id @map("secret_ref") @db.VarChar(128)
+  encryptedToken String        @map("encrypted_token") @db.Text
+  nonce          String        @db.VarChar(32)
+  authTag        String        @map("auth_tag") @db.VarChar(32)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  page           FacebookPage?
+
+  @@map("page_credentials")
 }
 
 model PageAgent {

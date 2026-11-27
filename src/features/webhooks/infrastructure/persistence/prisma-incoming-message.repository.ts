@@ -73,9 +73,22 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
     });
     if (duplicate) return { duplicate: true };
 
+    // Lock the Page row so a cutoff edit cannot race the persistence decision.
+    // A cutoff update either commits before this read or waits until this event
+    // transaction completes.
+    const lockedPage = await transaction.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM facebook_pages WHERE meta_page_id = ${message.pageMetaId} FOR SHARE
+    `;
+    if (!lockedPage.length) {
+      throw new ApplicationException(
+        'FACEBOOK_PAGE_NOT_CONFIGURED',
+        'The Facebook Page is not configured or active.',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
     const page = await transaction.facebookPage.findUnique({
       where: { metaPageId: message.pageMetaId },
-      select: { id: true, isActive: true },
+      select: { id: true, isActive: true, cutoffAt: true },
     });
     if (!page?.isActive) {
       throw new ApplicationException(
@@ -83,6 +96,9 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
         'The Facebook Page is not configured or active.',
         HttpStatus.SERVICE_UNAVAILABLE,
       );
+    }
+    if (page.cutoffAt && timestamp < page.cutoffAt) {
+      return { duplicate: true };
     }
     await transaction.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${message.metaMessageId}, 1))`;
     // Repeat deduplication after acquiring the message lock: another worker may

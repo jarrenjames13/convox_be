@@ -1,0 +1,464 @@
+import { NestFactory } from '@nestjs/core';
+import { PrismaService } from '../../src/core/database/prisma.service';
+import { AppModule } from '../../src/app.module';
+import { configureApp } from '../../src/core/config/configure-app';
+import { createHmac as nodeCreateHmac } from 'node:crypto';
+import * as argon2 from 'argon2';
+import axios from 'axios';
+import request from 'supertest';
+import { currentDateInTimeZone } from '../../src/features/facebook-pages/domain/conversation-start-cutoff';
+import type { INestApplication } from '@nestjs/common';
+import type { Server } from 'node:http';
+
+const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const appSecret = 'e2e-app-secret-test-only';
+const appId = 'e2e-meta-app-id-test-only';
+let app: INestApplication;
+let prisma: PrismaService;
+let httpServer: Server;
+let superAdminToken: string;
+let adminToken: string;
+let agentToken: string;
+const pageMetaIds = [`page-cutoff-a-${suffix}`, `page-cutoff-b-${suffix}`];
+const userIds: string[] = [];
+
+describe('Facebook Page configuration (E2E)', () => {
+  beforeAll(async () => {
+    app = await NestFactory.create(AppModule, {
+      rawBody: true,
+      logger: false,
+      abortOnError: false,
+    });
+    configureApp(app);
+    await app.init();
+    await app.listen(0, '127.0.0.1');
+    httpServer = app.getHttpServer() as Server;
+    prisma = app.get(PrismaService);
+
+    superAdminToken = await createUserToken('SUPER_ADMIN');
+    adminToken = await createUserToken('ADMIN');
+    agentToken = await createUserToken('AGENT');
+  });
+
+  afterAll(async () => {
+    jest.restoreAllMocks();
+    if (prisma) {
+      const credentials = await prisma.facebookPage.findMany({
+        where: { metaPageId: { in: pageMetaIds } },
+        select: { credentialRef: true },
+      });
+      await prisma.facebookPage.deleteMany({
+        where: { metaPageId: { in: pageMetaIds } },
+      });
+      await prisma.pageCredential.deleteMany({
+        where: {
+          secretRef: {
+            in: credentials.flatMap((page) =>
+              page.credentialRef ? [page.credentialRef] : [],
+            ),
+          },
+        },
+      });
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    }
+    await app?.close();
+  });
+
+  it('restricts Page settings to Super Admin and keeps credentials write-only', async () => {
+    await appRequest()
+      .get('/api/v1/pages/config')
+      .set(bearer(adminToken))
+      .expect(403);
+    await appRequest()
+      .get('/api/v1/pages/config')
+      .set(bearer(agentToken))
+      .expect(403);
+    await appRequest()
+      .post('/api/v1/pages')
+      .set(bearer(adminToken))
+      .send(pageInput(pageMetaIds[0], '2026-01-01', 'Asia/Manila'))
+      .expect(403);
+
+    const token = `synthetic-page-token-a-${suffix}`;
+    const created = await appRequest()
+      .post('/api/v1/pages')
+      .set(bearer(superAdminToken))
+      .send(pageInput(pageMetaIds[0], '2026-01-01', 'Asia/Manila', token))
+      .expect(201);
+    const page = body<PageConfiguration>(created);
+    const futureDate = tomorrowInTimeZone('Asia/Manila');
+    await appRequest()
+      .post('/api/v1/pages')
+      .set(bearer(superAdminToken))
+      .send(pageInput(`future-${pageMetaIds[0]}`, futureDate, 'Asia/Manila'))
+      .expect(400);
+    await appRequest()
+      .patch(`/api/v1/pages/${page.id}`)
+      .set(bearer(superAdminToken))
+      .send({ conversationStartDate: futureDate })
+      .expect(400);
+    expect(page.isActive).toBe(false);
+    expect(page.hasCredentials).toBe(true);
+    expect(page.connectionStatus).toBe('UNCHECKED');
+    expect(page.conversationStartDate).toBe('2026-01-01');
+    expect(page.timeZone).toBe('Asia/Manila');
+    expect(page.cutoffAt).toBe('2025-12-31T16:00:00.000Z');
+    expect(JSON.stringify(page)).not.toContain(token);
+    expect(page).not.toHaveProperty('credentialRef');
+    expect(page).not.toHaveProperty('encryptedToken');
+
+    const storedPage = await prisma.facebookPage.findUniqueOrThrow({
+      where: { id: page.id },
+    });
+    const storedCredential = await prisma.pageCredential.findUniqueOrThrow({
+      where: { secretRef: storedPage.credentialRef ?? '' },
+    });
+    expect(storedCredential.encryptedToken).not.toContain(token);
+    const audits = await prisma.auditLog.findMany({
+      where: { resourceType: 'facebook_page', resourceId: page.id },
+    });
+    expect(JSON.stringify(audits)).not.toContain(token);
+
+    const settings = await appRequest()
+      .get('/api/v1/pages/config')
+      .set(bearer(superAdminToken))
+      .expect(200);
+    expect(JSON.stringify(body(settings))).not.toContain(token);
+
+    const rotatedToken = `synthetic-page-token-rotated-${suffix}`;
+    const rotated = await appRequest()
+      .patch(`/api/v1/pages/${page.id}`)
+      .set(bearer(superAdminToken))
+      .send({ accessToken: rotatedToken })
+      .expect(200);
+    expect(body<PageConfiguration>(rotated).isActive).toBe(false);
+    expect(body<PageConfiguration>(rotated).connectionStatus).toBe('UNCHECKED');
+    expect(JSON.stringify(body(rotated))).not.toContain(rotatedToken);
+    await expect(
+      prisma.pageCredential.findUnique({
+        where: { secretRef: storedCredential.secretRef },
+      }),
+    ).resolves.toBeNull();
+    const rotatedPage = await prisma.facebookPage.findUniqueOrThrow({
+      where: { id: page.id },
+      select: { credentialRef: true },
+    });
+    const rotatedCredential = await prisma.pageCredential.findUniqueOrThrow({
+      where: { secretRef: rotatedPage.credentialRef ?? '' },
+    });
+    expect(rotatedCredential.encryptedToken).not.toContain(rotatedToken);
+    const afterRotationAudits = await prisma.auditLog.findMany({
+      where: { resourceType: 'facebook_page', resourceId: page.id },
+    });
+    expect(JSON.stringify(afterRotationAudits)).not.toContain(rotatedToken);
+  });
+
+  it('validates connection health, activation, separate Page cutoffs, and cutoff updates', async () => {
+    const tokenB = `synthetic-page-token-b-${suffix}`;
+    const createdB = await appRequest()
+      .post('/api/v1/pages')
+      .set(bearer(superAdminToken))
+      .send(
+        pageInput(pageMetaIds[1], '2026-01-01', 'America/Los_Angeles', tokenB),
+      )
+      .expect(201);
+    const pageB = body<PageConfiguration>(createdB);
+    expect(pageB.cutoffAt).toBe('2026-01-01T08:00:00.000Z');
+    expect(pageB.cutoffAt).not.toBe('2025-12-31T16:00:00.000Z');
+    await appRequest()
+      .patch(`/api/v1/pages/${pageB.id}/active`)
+      .set(bearer(superAdminToken))
+      .send({ isActive: true })
+      .expect(409);
+
+    const createdA = await appRequest()
+      .get('/api/v1/pages/config')
+      .set(bearer(superAdminToken))
+      .expect(200);
+    const pageA = body<PageConfiguration[]>(createdA).find(
+      (row) => row.metaPageId === pageMetaIds[0],
+    );
+    expect(pageA).toBeDefined();
+    if (!pageA) throw new Error('The first Page configuration is missing.');
+
+    mockConnectionCheck('different-app');
+    const failedCheck = await appRequest()
+      .post(`/api/v1/pages/${pageA.id}/connection-check`)
+      .set(bearer(superAdminToken))
+      .expect(200);
+    expect(body<{ verified: boolean }>(failedCheck).verified).toBe(false);
+    expect(body<PageConnectionCheck>(failedCheck).page.connectionStatus).toBe(
+      'UNHEALTHY',
+    );
+
+    mockConnectionCheck(appId);
+    const checked = await appRequest()
+      .post(`/api/v1/pages/${pageA.id}/connection-check`)
+      .set(bearer(superAdminToken))
+      .expect(200);
+    expect(body<PageConnectionCheck>(checked).verified).toBe(true);
+    expect(body<PageConnectionCheck>(checked).page.connectionStatus).toBe(
+      'HEALTHY',
+    );
+    await appRequest()
+      .patch(`/api/v1/pages/${pageA.id}/active`)
+      .set(bearer(superAdminToken))
+      .send({ isActive: true })
+      .expect(200);
+
+    const pageIdA = pageA.id;
+    const cutoff = new Date('2025-12-31T16:00:00.000Z');
+    const beforeCutoff = new Date(cutoff.getTime() - 1_000);
+    await sendWebhook(pageMetaIds[0], `before-${suffix}`, beforeCutoff);
+    expect(await waitForMessage(`before-${suffix}`)).toBeNull();
+
+    const senderPsid = `dormant-thread-${suffix}`;
+    await sendWebhook(
+      pageMetaIds[0],
+      `at-cutoff-${suffix}`,
+      cutoff,
+      senderPsid,
+    );
+    const exactBoundaryMessage = await waitForMessage(`at-cutoff-${suffix}`);
+    expect(exactBoundaryMessage).not.toBeNull();
+    const conversationId = exactBoundaryMessage?.conversationId;
+    expect(conversationId).toBeDefined();
+
+    const visible = await appRequest()
+      .get('/api/v1/conversations')
+      .set(bearer(superAdminToken))
+      .expect(200);
+    expect(
+      body<{ items: Array<{ id: string }> }>(visible).items.map(
+        (row) => row.id,
+      ),
+    ).toContain(conversationId);
+
+    const forwardDate = '2026-01-02';
+    const movedForward = await appRequest()
+      .patch(`/api/v1/pages/${pageIdA}`)
+      .set(bearer(superAdminToken))
+      .send({ conversationStartDate: forwardDate })
+      .expect(200);
+    expect(body<PageConfiguration>(movedForward).cutoffAt).toBe(
+      '2026-01-01T16:00:00.000Z',
+    );
+    const hiddenList = await appRequest()
+      .get('/api/v1/conversations')
+      .set(bearer(superAdminToken))
+      .expect(200);
+    expect(
+      body<{ items: Array<{ id: string }> }>(hiddenList).items.map(
+        (row) => row.id,
+      ),
+    ).not.toContain(conversationId);
+    await appRequest()
+      .get(`/api/v1/conversations/${conversationId}`)
+      .set(bearer(superAdminToken))
+      .expect(404);
+
+    const hiddenAnalytics = await appRequest()
+      .get('/api/v1/analytics/overview')
+      .set(bearer(superAdminToken))
+      .expect(200);
+    expect(
+      body<{
+        volumeByPage: Array<{ pageId: string; conversations: number }>;
+      }>(hiddenAnalytics).volumeByPage.find((row) => row.pageId === pageIdA)
+        ?.conversations,
+    ).toBe(0);
+
+    const freshReplyAtNewCutoff = new Date('2026-01-01T16:00:00.000Z');
+    const freshMessageId = `fresh-reply-${suffix}`;
+    await sendWebhook(
+      pageMetaIds[0],
+      freshMessageId,
+      freshReplyAtNewCutoff,
+      senderPsid,
+    );
+    const freshMessage = await waitForMessage(freshMessageId);
+    expect(freshMessage?.conversationId).toBe(conversationId);
+    const recoveredThread = await appRequest()
+      .get(`/api/v1/conversations/${conversationId}/messages`)
+      .set(bearer(superAdminToken))
+      .expect(200);
+    const inScopeMessages = body<{
+      items: Array<{ content: string | null; sentAt: string }>;
+    }>(recoveredThread).items;
+    expect(inScopeMessages).toHaveLength(1);
+    expect(inScopeMessages[0].sentAt).toBe('2026-01-01T16:00:00.000Z');
+
+    const recoveredAnalytics = await appRequest()
+      .get('/api/v1/analytics/overview')
+      .set(bearer(superAdminToken))
+      .expect(200);
+    expect(
+      body<{
+        volumeByPage: Array<{ pageId: string; conversations: number }>;
+      }>(recoveredAnalytics).volumeByPage.find((row) => row.pageId === pageIdA)
+        ?.conversations,
+    ).toBe(1);
+
+    await appRequest()
+      .patch(`/api/v1/pages/${pageIdA}`)
+      .set(bearer(superAdminToken))
+      .send({ conversationStartDate: '2026-01-01' })
+      .expect(409);
+    const movedBackward = await appRequest()
+      .patch(`/api/v1/pages/${pageIdA}`)
+      .set(bearer(superAdminToken))
+      .send({ conversationStartDate: '2026-01-01', confirmBackfill: true })
+      .expect(200);
+    expect(body<PageConfiguration>(movedBackward).backfillPending).toBe(true);
+  });
+});
+
+type PageConfiguration = {
+  id: string;
+  metaPageId: string;
+  isActive: boolean;
+  conversationStartDate: string | null;
+  timeZone: string;
+  cutoffAt: string | null;
+  hasCredentials: boolean;
+  connectionStatus: string;
+  backfillPending: boolean;
+};
+
+type PageConnectionCheck = {
+  verified: boolean;
+  page: PageConfiguration;
+};
+
+async function createUserToken(role: 'SUPER_ADMIN' | 'ADMIN' | 'AGENT') {
+  const username = `page-config-${role.toLowerCase()}-${suffix}`;
+  const password = `e2e-page-config-${role}-password`;
+  const user = await prisma.user.create({
+    data: {
+      username,
+      email: `${username}@example.test`,
+      fullName: `Page Config ${role}`,
+      passwordHash: await argon2.hash(password),
+      role,
+      ...(role === 'AGENT' ? { agentProfile: { create: {} } } : {}),
+    },
+  });
+  userIds.push(user.id);
+  const login = await appRequest()
+    .post('/api/v1/auth/login')
+    .send({ identifier: username, password })
+    .expect(200);
+  return body<{ accessToken: string }>(login).accessToken;
+}
+
+function pageInput(
+  metaPageId: string,
+  conversationStartDate: string,
+  timeZone: string,
+  accessToken = `synthetic-token-${suffix}`,
+) {
+  return {
+    metaPageId,
+    name: 'Synthetic Test Page',
+    category: 'Community',
+    conversationStartDate,
+    timeZone,
+    accessToken,
+  };
+}
+
+function tomorrowInTimeZone(timeZone: string) {
+  const tomorrow = new Date(`${currentDateInTimeZone(timeZone)}T00:00:00.000Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  return tomorrow.toISOString().slice(0, 10);
+}
+
+function mockConnectionCheck(checkedAppId: string) {
+  jest.restoreAllMocks();
+  jest
+    .spyOn(axios, 'get')
+    .mockResolvedValueOnce({
+      data: {
+        data: {
+          app_id: checkedAppId,
+          is_valid: true,
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+          scopes: [
+            'pages_manage_metadata',
+            'pages_messaging',
+            'pages_read_engagement',
+          ],
+        },
+      },
+    })
+    .mockResolvedValueOnce({
+      data: {
+        id: pageMetaIds[0],
+        name: 'Synthetic Test Page',
+        category: 'Community',
+      },
+    })
+    .mockResolvedValueOnce({
+      data: {
+        data: [
+          { id: appId, subscribed_fields: ['messages', 'message_echoes'] },
+        ],
+      },
+    });
+}
+
+async function sendWebhook(
+  pageMetaId: string,
+  metaMessageId: string,
+  timestamp: Date,
+  senderPsid = `customer-${metaMessageId}`,
+) {
+  const payload = {
+    object: 'page',
+    entry: [
+      {
+        id: pageMetaId,
+        messaging: [
+          {
+            sender: { id: senderPsid },
+            recipient: { id: pageMetaId },
+            timestamp: timestamp.getTime(),
+            message: { mid: metaMessageId, text: 'Synthetic cutoff message' },
+          },
+        ],
+      },
+    ],
+  };
+  const serialized = JSON.stringify(payload);
+  const signature = `sha256=${nodeCreateHmac('sha256', appSecret).update(serialized).digest('hex')}`;
+  await appRequest()
+    .post('/api/v1/webhooks/meta')
+    .set('Content-Type', 'application/json')
+    .set('x-hub-signature-256', signature)
+    .send(serialized)
+    .expect(200);
+}
+
+async function waitForMessage(metaMessageId: string) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const message = await prisma.message.findUnique({
+      where: { metaMessageId },
+      select: { id: true, conversationId: true, sentAt: true },
+    });
+    if (message) return message;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return null;
+}
+
+function bearer(token: string) {
+  return { Authorization: `Bearer ${token}` };
+}
+
+function appRequest() {
+  return request(httpServer);
+}
+
+function body<T>(response: { body: unknown }): T {
+  return response.body as T;
+}
