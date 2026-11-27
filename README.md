@@ -60,6 +60,16 @@ The versioned REST API is under `/api/v1`:
 
 Socket.IO clients connect to `/realtime` with an access token in the handshake `auth.token`. Room access is server-authorized against the current user and assignment.
 
+## API contract
+
+The HTTP response DTOs are published in Swagger at `/api/docs`. Regenerate the checked-in OpenAPI snapshot after changing a request or response contract:
+
+```bash
+pnpm openapi:generate
+```
+
+This writes `docs/api/openapi.json` without connecting to PostgreSQL, Redis, or Meta. The HTTP E2E suite also checks key live Swagger response schemas against the published contract.
+
 ## Temporary development Facebook Page
 
 `META_PAGE_ID` and `META_PAGE_ACCESS_TOKEN` are temporary development configuration for a single Page. They must be retired when database-backed Page management is implemented. Meta credentials are read only through the infrastructure credential provider and must not be logged or returned by API endpoints.

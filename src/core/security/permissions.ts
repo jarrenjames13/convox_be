@@ -8,6 +8,7 @@ export enum Permission {
   AgentsManage = 'agents:manage',
   AgentsRead = 'agents:read',
   PagesManage = 'pages:manage',
+  PagesRead = 'pages:read',
   ConversationsViewAll = 'conversations:view_all',
   ConversationsAssign = 'conversations:assign',
   AnalyticsView = 'analytics:view',
@@ -20,11 +21,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
     Permission.AgentsManage,
     Permission.AgentsRead,
     Permission.PagesManage,
+    Permission.PagesRead,
     Permission.ConversationsViewAll,
     Permission.ConversationsAssign,
     Permission.AnalyticsView,
   ]),
-  AGENT: new Set(),
+  AGENT: new Set([Permission.PagesRead]),
 };
 
 export const RequirePermissions = (...permissions: Permission[]) =>

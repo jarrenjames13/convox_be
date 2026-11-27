@@ -13,6 +13,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "ts-node --project tsconfig.seed.json prisma/seed.ts",
+    "openapi:generate": "ts-node --project tsconfig.test.json scripts/generate-openapi.ts",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",

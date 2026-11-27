@@ -31,7 +31,7 @@ export class CreateAgentDto {
   @MaxLength(128)
   password!: string;
 
-  @ApiPropertyOptional({ default: 10, minimum: 1, maximum: 500 })
+  @ApiPropertyOptional({ type: Number, default: 10, minimum: 1, maximum: 500 })
   @IsOptional()
   @IsInt()
   @Min(1)
@@ -47,7 +47,7 @@ export class UpdateAgentDto {
   @MaxLength(160)
   fullName?: string;
 
-  @ApiPropertyOptional({ minimum: 1, maximum: 500 })
+  @ApiPropertyOptional({ type: Number, minimum: 1, maximum: 500 })
   @IsOptional()
   @IsInt()
   @Min(1)

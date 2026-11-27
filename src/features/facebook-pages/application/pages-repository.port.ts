@@ -1,4 +1,16 @@
+import type { UserRole } from '@prisma/client';
+
 export const PAGES_REPOSITORY = Symbol('PAGES_REPOSITORY');
+
+export interface PageSummary {
+  id: string;
+  metaPageId: string;
+  name: string;
+  category: string | null;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 export interface PageAgentInput {
   pageId: string;
@@ -10,7 +22,7 @@ export interface PageAgentInput {
 }
 
 export interface PagesRepository {
-  listPages(): Promise<unknown[]>;
+  listPages(actor: { id: string; role: UserRole }): Promise<PageSummary[]>;
   listPageAgents(pageId: string): Promise<unknown[] | null>;
   upsertConfiguredPage(metaPageId: string): Promise<void>;
   assignAgent(

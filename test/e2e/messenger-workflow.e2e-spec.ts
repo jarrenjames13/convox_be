@@ -12,6 +12,7 @@ import type { Server } from 'node:http';
 
 const suffix = randomUUID();
 const pageMetaId = 'convox-e2e-page';
+const unassignedPageMetaId = `convox-e2e-unassigned-${suffix}`;
 const appSecret = 'e2e-app-secret-test-only';
 const verifyToken = 'e2e-verify-token-test-only';
 let app: INestApplication;
@@ -79,7 +80,7 @@ describe('Messenger API workflow (E2E)', () => {
     jest.restoreAllMocks();
     if (prisma) {
       await prisma.facebookPage.deleteMany({
-        where: { metaPageId: pageMetaId },
+        where: { metaPageId: { in: [pageMetaId, unassignedPageMetaId] } },
       });
       await prisma.user.deleteMany({
         where: { email: { endsWith: `-${suffix}@example.test` } },
@@ -101,6 +102,39 @@ describe('Messenger API workflow (E2E)', () => {
       redis: 'connected',
     });
     await appRequest().get('/api/docs').expect(200);
+    const openApiResponse = await appRequest()
+      .get('/api/docs-json')
+      .expect(200);
+    const openApi = body<{
+      paths: Record<
+        string,
+        Record<string, { responses: Record<string, unknown> }>
+      >;
+      components: {
+        schemas: Record<string, { properties?: Record<string, unknown> }>;
+      };
+    }>(openApiResponse);
+    expect(
+      JSON.stringify(
+        openApi.paths['/api/v1/auth/login']?.post.responses['200'],
+      ),
+    ).toContain('AuthTokenResponseDto');
+    expect(
+      JSON.stringify(
+        openApi.paths['/api/v1/conversations']?.get.responses['200'],
+      ),
+    ).toContain('ConversationListResponseDto');
+    expect(
+      JSON.stringify(
+        openApi.paths['/api/v1/conversations/{id}/messages']?.get.responses[
+          '200'
+        ],
+      ),
+    ).toContain('ConversationMessageListResponseDto');
+    expect(
+      JSON.stringify(openApi.paths['/api/v1/pages']?.get.responses['200']),
+    ).toContain('FacebookPageSummaryResponseDto');
+    expect(openApi.components.schemas['ApiErrorCode']).toBeDefined();
     await appRequest()
       .get('/api/v1/webhooks/meta')
       .query({
@@ -142,6 +176,30 @@ describe('Messenger API workflow (E2E)', () => {
       .set(bearer(adminToken))
       .send({ agentId: agentB.id })
       .expect(201);
+    const unassignedPage = await prisma.facebookPage.create({
+      data: { metaPageId: unassignedPageMetaId, name: 'Unassigned test Page' },
+    });
+    const agentPages = await appRequest()
+      .get('/api/v1/pages')
+      .set(bearer(agentA.accessToken))
+      .expect(200);
+    expect(
+      body<Array<{ id: string }>>(agentPages).map((page) => page.id),
+    ).toEqual([pageId]);
+    expect(
+      body<Array<{ id: string }>>(agentPages).map((page) => page.id),
+    ).not.toContain(unassignedPage.id);
+    const supervisorPages = await appRequest()
+      .get('/api/v1/pages')
+      .set(bearer(adminToken))
+      .expect(200);
+    expect(
+      body<Array<{ id: string }>>(supervisorPages).map((page) => page.id),
+    ).toContain(unassignedPage.id);
+    await appRequest()
+      .get(`/api/v1/pages/${pageId}/agents`)
+      .set(bearer(agentA.accessToken))
+      .expect(403);
     await appRequest()
       .patch('/api/v1/agents/me/presence')
       .set(bearer(agentA.accessToken))

@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { UserRole } from '@prisma/client';
 import { PrismaService } from '../../../../core/database/prisma.service';
 import {
   PageAgentInput,
+  PageSummary,
   PagesRepository,
 } from '../../application/pages-repository.port';
 
@@ -10,8 +12,16 @@ import {
 export class PrismaPagesRepository implements PagesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  listPages(): Promise<unknown[]> {
+  listPages(actor: { id: string; role: UserRole }): Promise<PageSummary[]> {
     return this.prisma.facebookPage.findMany({
+      where:
+        actor.role === UserRole.AGENT
+          ? {
+              agents: {
+                some: { agentId: actor.id, isEnabled: true },
+              },
+            }
+          : undefined,
       select: {
         id: true,
         metaPageId: true,

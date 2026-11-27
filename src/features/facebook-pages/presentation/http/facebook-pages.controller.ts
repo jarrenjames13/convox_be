@@ -10,11 +10,22 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 import type { Request } from 'express';
 import { CurrentUser } from '../../../../core/security/current-user.decorator';
 import type { AuthenticatedUser } from '../../../../core/security/current-user.decorator';
 import { JwtAuthGuard } from '../../../../core/security/jwt-auth.guard';
+import { ApiErrorResponseDto } from '../../../../core/common/api-response.dto';
 import {
   Permission,
   RequirePermissions,
@@ -22,28 +33,47 @@ import {
 import { PermissionsGuard } from '../../../../core/security/permissions.guard';
 import { FacebookPagesService } from '../../application/facebook-pages.service';
 import { AssignPageAgentDto } from './dto/page-agent.dto';
+import {
+  FacebookPageSummaryResponseDto,
+  PageAgentMembershipResponseDto,
+  PageAgentMembershipResultDto,
+  PageAgentRemovalResultDto,
+} from './dto/page-response.dto';
 
 @ApiTags('pages')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, PermissionsGuard)
-@RequirePermissions(Permission.PagesManage)
 @Controller('v1/pages')
 export class FacebookPagesController {
   constructor(private readonly pages: FacebookPagesService) {}
 
   @Get()
+  @RequirePermissions(Permission.PagesRead)
+  @ApiOkResponse({ type: FacebookPageSummaryResponseDto, isArray: true })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
   @ApiOperation({ summary: 'List configured Facebook Pages' })
-  list() {
-    return this.pages.list();
+  list(@CurrentUser() actor: AuthenticatedUser) {
+    return this.pages.list(actor);
   }
 
   @Get(':pageId/agents')
+  @RequirePermissions(Permission.PagesManage)
+  @ApiOkResponse({ type: PageAgentMembershipResponseDto, isArray: true })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
   @ApiOperation({ summary: 'List agents associated with a Facebook Page' })
   listAgents(@Param('pageId') pageId: string) {
     return this.pages.listAgents(pageId);
   }
 
   @Post(':pageId/agents')
+  @RequirePermissions(Permission.PagesManage)
+  @ApiCreatedResponse({ type: PageAgentMembershipResultDto })
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
   @ApiOperation({ summary: 'Associate an agent with a Facebook Page' })
   assignAgent(
     @Param('pageId') pageId: string,
@@ -61,6 +91,11 @@ export class FacebookPagesController {
   }
 
   @Delete(':pageId/agents/:agentId')
+  @RequirePermissions(Permission.PagesManage)
+  @ApiOkResponse({ type: PageAgentRemovalResultDto })
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Remove an agent from a Facebook Page' })
   removeAgent(

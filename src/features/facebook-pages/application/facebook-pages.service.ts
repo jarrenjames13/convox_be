@@ -2,6 +2,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OnModuleInit } from '@nestjs/common';
 import { ApplicationException } from '../../../core/common/application.exception';
+import type { AuthenticatedUser } from '../../../core/security/current-user.decorator';
 import { PAGES_REPOSITORY } from './pages-repository.port';
 import type { PageAgentInput, PagesRepository } from './pages-repository.port';
 
@@ -17,8 +18,8 @@ export class FacebookPagesService implements OnModuleInit {
     if (pageId) await this.repository.upsertConfiguredPage(pageId);
   }
 
-  list() {
-    return this.repository.listPages();
+  list(actor: Pick<AuthenticatedUser, 'id' | 'role'>) {
+    return this.repository.listPages(actor);
   }
 
   async listAgents(pageId: string) {

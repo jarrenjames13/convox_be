@@ -1,0 +1,82 @@
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { AgentsService } from '../src/features/agents/application/agents.service';
+import { AnalyticsService } from '../src/features/analytics/application/analytics.service';
+import { AuthService } from '../src/features/auth/application/auth.service';
+import { ConversationsService } from '../src/features/conversations/application/conversations.service';
+import { FacebookPagesService } from '../src/features/facebook-pages/application/facebook-pages.service';
+import { MetaWebhookService } from '../src/features/webhooks/application/meta-webhook.service';
+import { UsersService } from '../src/features/users/application/users.service';
+import { AgentsController } from '../src/features/agents/presentation/http/agents.controller';
+import { AnalyticsController } from '../src/features/analytics/presentation/http/analytics.controller';
+import { AuthController } from '../src/features/auth/presentation/http/auth.controller';
+import { ConversationsController } from '../src/features/conversations/presentation/http/conversations.controller';
+import { FacebookPagesController } from '../src/features/facebook-pages/presentation/http/facebook-pages.controller';
+import { MetaWebhookController } from '../src/features/webhooks/presentation/http/meta-webhook.controller';
+import { UsersController } from '../src/features/users/presentation/http/users.controller';
+import { HealthController } from '../src/health/health.controller';
+import { JwtAuthGuard } from '../src/core/security/jwt-auth.guard';
+import { PermissionsGuard } from '../src/core/security/permissions.guard';
+import { PrismaService } from '../src/core/database/prisma.service';
+import { RedisService } from '../src/core/redis/redis.service';
+
+@Module({
+  controllers: [
+    HealthController,
+    AuthController,
+    AgentsController,
+    FacebookPagesController,
+    ConversationsController,
+    UsersController,
+    AnalyticsController,
+    MetaWebhookController,
+  ],
+  providers: [
+    { provide: AuthService, useValue: {} },
+    { provide: AgentsService, useValue: {} },
+    { provide: FacebookPagesService, useValue: {} },
+    { provide: ConversationsService, useValue: {} },
+    { provide: UsersService, useValue: {} },
+    { provide: AnalyticsService, useValue: {} },
+    { provide: MetaWebhookService, useValue: {} },
+    { provide: PrismaService, useValue: {} },
+    { provide: RedisService, useValue: {} },
+    { provide: JwtService, useValue: {} },
+    { provide: JwtAuthGuard, useValue: {} },
+    { provide: PermissionsGuard, useValue: {} },
+  ],
+})
+class OpenApiGenerationModule {}
+
+async function generateOpenApi(): Promise<void> {
+  const app = await NestFactory.create(OpenApiGenerationModule, {
+    logger: false,
+    abortOnError: false,
+  });
+  try {
+    app.setGlobalPrefix('api');
+    const config = new DocumentBuilder()
+      .setTitle('Convox Backend API')
+      .setDescription('Convox Messenger conversation API')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, config);
+    const output = resolve(process.cwd(), 'docs/api/openapi.json');
+    mkdirSync(resolve(process.cwd(), 'docs/api'), { recursive: true });
+    writeFileSync(output, `${JSON.stringify(document, null, 2)}\n`);
+    process.stdout.write(`Generated ${output}\n`);
+  } finally {
+    await app.close();
+  }
+}
+
+void generateOpenApi().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : 'Unknown failure';
+  process.stderr.write(`OpenAPI generation failed: ${message}\n`);
+  process.exitCode = 1;
+});

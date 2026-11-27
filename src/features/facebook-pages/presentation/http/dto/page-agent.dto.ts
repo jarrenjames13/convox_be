@@ -7,6 +7,7 @@ export class AssignPageAgentDto {
   agentId!: string;
 
   @ApiPropertyOptional({
+    type: Number,
     minimum: 1,
     maximum: 500,
     description: 'Overrides the agent-wide workload limit.',

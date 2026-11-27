@@ -8,11 +8,17 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Request } from 'express';
 import { CurrentUser } from '../../../../core/security/current-user.decorator';
 import type { AuthenticatedUser } from '../../../../core/security/current-user.decorator';
 import { JwtAuthGuard } from '../../../../core/security/jwt-auth.guard';
+import { ApiErrorResponseDto } from '../../../../core/common/api-response.dto';
 import {
   Permission,
   RequirePermissions,
@@ -25,6 +31,7 @@ import {
   SetPresenceDto,
   UpdateAgentDto,
 } from './dto/agents.dto';
+import { AgentSummaryResponseDto } from './dto/agent-response.dto';
 
 @ApiTags('agents')
 @ApiBearerAuth()
@@ -37,6 +44,9 @@ export class AgentsController {
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permission.AgentsRead)
   @ApiOperation({ summary: 'List agents' })
+  @ApiResponse({ status: 200, type: AgentSummaryResponseDto, isArray: true })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
   list() {
     return this.agents.list();
   }
@@ -45,6 +55,11 @@ export class AgentsController {
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permission.AgentsManage)
   @ApiOperation({ summary: 'Create an agent account' })
+  @ApiResponse({ status: 201, type: AgentSummaryResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
   create(
     @Body() dto: CreateAgentDto,
     @CurrentUser() actor: AuthenticatedUser,
@@ -62,6 +77,9 @@ export class AgentsController {
   @ApiOperation({
     summary: 'Update the current agent presence and availability',
   })
+  @ApiResponse({ status: 200, type: AgentSummaryResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
   setMyPresence(
     @Body() dto: SetPresenceDto,
     @CurrentUser() user: AuthenticatedUser,
@@ -72,6 +90,10 @@ export class AgentsController {
   @Get(':id')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permission.AgentsRead)
+  @ApiResponse({ status: 200, type: AgentSummaryResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
   get(@Param('id') id: string) {
     return this.agents.get(id);
   }
@@ -79,6 +101,11 @@ export class AgentsController {
   @Patch(':id')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permission.AgentsManage)
+  @ApiResponse({ status: 200, type: AgentSummaryResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
   update(
     @Param('id') id: string,
     @Body() dto: UpdateAgentDto,
@@ -97,6 +124,11 @@ export class AgentsController {
   @Patch(':id/status')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permission.AgentsManage)
+  @ApiResponse({ status: 200, type: AgentSummaryResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
   setStatus(
     @Param('id') id: string,
     @Body() dto: SetAgentStatusDto,

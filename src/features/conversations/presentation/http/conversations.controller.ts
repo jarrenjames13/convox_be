@@ -10,11 +10,17 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Request } from 'express';
 import { CurrentUser } from '../../../../core/security/current-user.decorator';
 import type { AuthenticatedUser } from '../../../../core/security/current-user.decorator';
 import { JwtAuthGuard } from '../../../../core/security/jwt-auth.guard';
+import { ApiErrorResponseDto } from '../../../../core/common/api-response.dto';
 import {
   Permission,
   RequirePermissions,
@@ -28,6 +34,13 @@ import {
   ListMessagesQueryDto,
   SendMessageDto,
 } from './dto/conversations.dto';
+import {
+  AssignmentOutcomeResponseDto,
+  ConversationDetailResponseDto,
+  ConversationListResponseDto,
+  ConversationMessageListResponseDto,
+  SendConversationMessageResponseDto,
+} from './dto/conversation-response.dto';
 
 @ApiTags('conversations')
 @ApiBearerAuth()
@@ -38,6 +51,8 @@ export class ConversationsController {
 
   @Get()
   @ApiOperation({ summary: 'List conversations visible to the current user' })
+  @ApiResponse({ status: 200, type: ConversationListResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListConversationsQueryDto,
@@ -49,6 +64,11 @@ export class ConversationsController {
   @ApiOperation({
     summary: 'List conversation messages using cursor pagination',
   })
+  @ApiResponse({ status: 200, type: ConversationMessageListResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
   messages(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -59,6 +79,14 @@ export class ConversationsController {
 
   @Post(':id/messages')
   @ApiOperation({ summary: 'Send a Messenger text reply' })
+  @ApiResponse({ status: 201, type: SendConversationMessageResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 502, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 503, type: ApiErrorResponseDto })
   sendMessage(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SendMessageDto,
@@ -71,6 +99,12 @@ export class ConversationsController {
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permission.ConversationsAssign)
   @ApiOperation({ summary: 'Manually assign or reassign a conversation' })
+  @ApiResponse({ status: 201, type: AssignmentOutcomeResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
   assign(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AssignConversationDto,
@@ -89,6 +123,12 @@ export class ConversationsController {
 
   @Patch(':id/status')
   @ApiOperation({ summary: 'Change conversation status' })
+  @ApiResponse({ status: 200, type: ConversationDetailResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
   changeStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ChangeConversationStatusDto,
@@ -106,6 +146,10 @@ export class ConversationsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get a conversation and its assignment history' })
+  @ApiResponse({ status: 200, type: ConversationDetailResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
   get(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
