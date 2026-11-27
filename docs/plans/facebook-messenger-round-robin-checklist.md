@@ -1,0 +1,146 @@
+# Convox Messenger round-robin completion checklist
+
+The requirements source is the workspace [Messenger round-robin plan](../../../docs/plans/facebook-messenger-round-robin.md). Keep that plan authoritative; this file tracks implementation, verification, blockers, and local commits.
+
+## Slice 1 — Baseline, execution checklist, and frontend checkout
+
+- [x] Read workspace guidance and the complete implementation plan.
+- [x] Confirm the backend branch, origin, and working tree; preserve the pre-existing `.env.example` changes.
+- [x] Verify the frontend GitHub repository metadata. It exists, is public, has default branch `main`, size zero, and no branches.
+- [x] Initialize the empty local `convox_fe/` checkout on `main` and configure its `origin`.
+- [x] Create this plan-derived checklist with one section per requested slice.
+
+**Status:** Complete. **Verification:** read-only Git status/remotes; GitHub repository metadata and branch lookup; no code tests apply. Git CLI could not resolve `github.com`; no network clone or push was attempted. The backend `.env.example` change is preserved and will be staged with the matching feature work. **Blockers:** upstream frontend is empty; local Git network access is unavailable. **Implementation commits:** frontend `630bd8f`; backend checklist commit SHA will be recorded in the follow-up checklist update.
+
+## Slice 2 — Backend API contracts and frontend shell
+
+- [ ] Publish typed OpenAPI contracts for auth, conversations, messages, Pages, agents, assignment outcomes, and stable errors while preserving existing `/api/v1` clients.
+- [ ] Enforce the same Page membership, assignee, and supervisor authorization rules for list, search, counts, detail, history, sends, status, and realtime paths.
+- [ ] Build the React/TypeScript/Vite/pnpm shell against mocked typed contracts, with routing, API client, Query cache, UI state, and Socket.IO client.
+- [ ] Apply the supplied palette to light and dark themes; honor system preference, persist selection, and prevent a flash of the wrong theme.
+- [ ] Implement the responsive collapsible sidebar, role-aware destinations, keyboard access, accessible icon labels/tooltips, and mobile drawer.
+- [ ] Verify focus visibility, text contrast, notification colors, theme persistence, sidebar persistence, and both viewport modes.
+
+**Status:** Not started. **Tests/results:** pending. **External blockers:** none identified. **Implementation commits:** pending in both repositories.
+
+## Slice 3 — First-launch setup, generated credentials, username sign-in, and required onboarding
+
+- [ ] Add a closed-by-default `/seed` flow requiring a configured high-entropy token; rate-limit attempts and do not expose the token in URLs, responses, or logs.
+- [ ] Lock a singleton setup record and atomically check existing Super Admins and completion state, create the first account, audit it, and persist completion; keep setup closed across restart, token change, deactivation, and account removal.
+- [ ] Add case-insensitive unique usernames while retaining email sign-in during migration; support the first account before profile email/name exists.
+- [ ] Generate a cryptographically random 16-character alphanumeric password for authorized account creation; hash it, disclose it once with `Cache-Control: no-store`, and never persist or log plaintext.
+- [ ] Require first-login onboarding for all roles: full name, unique valid email, current password, and a different new password with the stated complexity rules and confirmation.
+- [ ] Restrict pending accounts to onboarding, linking, and sign-out across HTTP, refresh, and realtime; atomically complete onboarding, replace the password, revoke limited sessions, and issue a full session.
+- [ ] Show one-time credentials only in a temporary success dialog with a single-action copy button; reload/close must discard them and ordinary account reads must omit passwords.
+- [ ] Verify wrong/missing tokens, concurrent first setup requests, inactive pre-existing Super Admins, direct API calls, stale forms, password rules, every role, and pending-session restrictions.
+
+**Status:** Not started. **Tests/results:** pending. **External blockers:** isolated PostgreSQL/Redis needed for transactional and multi-replica checks. **Implementation commits:** pending.
+
+## Slice 4 — Facebook account linking and linked-account sign-in
+
+- [ ] Bind linking to the signed-in account or a single-use expiring invitation; validate OAuth state and exchange/inspect tokens server-side.
+- [ ] Store a unique Meta app/user identity pair; reject replayed callbacks and identities linked to another account; keep link and sign-in callback intents separate.
+- [ ] Allow linking during or after onboarding for every role; never use email matching or public callback provisioning to link or create accounts.
+- [ ] Add Facebook sign-in only for existing active linked accounts with completed onboarding; return the same failure for unlinked and disabled accounts.
+- [ ] Keep Page connection permissions in the administrator flow and retain password sign-in when Facebook is unavailable or unlinked.
+- [ ] Verify callback expiry/replay, identity collision, unlinking, token validation, and live Meta Login for Business configuration before rollout.
+
+**Status:** Not started. **Tests/results:** pending. **External blockers:** Meta app credentials and a test login configuration are required for live verification. **Implementation commits:** pending.
+
+## Slice 5 — Super Admin Page configuration, Page credentials, import dates, and agent memberships
+
+- [ ] Add Super Admin-only Page settings for immutable Meta Page ID, name, category, write-only token, connection health, and last sync; keep secrets out of reads and audit metadata.
+- [ ] Store Page credentials through a server-side secret reference and validate Page identity, permissions, and webhook subscription before activation.
+- [ ] Add per-Page inclusive conversation start date and IANA time zone (default `Asia/Manila`), storing the resolved UTC cutoff.
+- [ ] Support forward cutoff changes by hiding earlier data and cancelling deadlines based on excluded messages; require explicit backfill for a backward move and recheck cutoffs before batch commit.
+- [ ] Add an administrator searchable Page checklist for agent membership, including all, multiple, and empty selections; keep Page creation/configuration Super Admin-only.
+- [ ] Verify roles through UI and API, token secrecy, two Pages with different cutoffs, local-midnight boundaries, dormant threads, cutoff changes during sync, and mobile/keyboard checklist use.
+
+**Status:** Not started. **Tests/results:** pending. **External blockers:** Meta Page tokens and webhook subscriptions for test Pages are needed for live connection checks. **Implementation commits:** pending.
+
+## Slice 6 — Webhook ingestion, historical import, reconciliation, and PostgreSQL inbox/history
+
+- [ ] Store in-scope webhook, history import, and reconciliation events in one PostgreSQL timeline with Page-scoped contact identity and stable message ordering.
+- [ ] Keep raw-body signature verification; durably record supported receipts and enqueue before acknowledging; deduplicate retries and overlapping import/reconciliation by permanent provider IDs.
+- [ ] Add bounded per-Page backfill and reconciliation with cursor pagination, overlap checkpoints, rate-limit cooldown, safe retry, failed-job review/replay, and safe diagnostics.
+- [ ] Apply each Page cutoff before persistence or routing; imports before cutover add history without creating assignments; reconciliation recovers missed actionable post-cutover messages.
+- [ ] Enrich contacts from available provider data and retain originating Page/source for customer, Convox agent, and external Page replies.
+- [ ] Serve inbox, search, counts, history pagination, assignment state, and reports from PostgreSQL; opening/paging a thread makes no Graph history call.
+- [ ] Verify duplicates, delayed/out-of-order events, import/webhook overlap, Graph outage behavior, late events, external replies, and stored-data availability during outages.
+
+**Status:** Not started. **Tests/results:** pending. **External blockers:** live Graph history ID behavior and rate limits require test Pages. **Implementation commits:** pending.
+
+## Slice 7 — Page-scoped round robin, membership revocation, and configurable timeout handoffs
+
+- [ ] Preserve one active conversation per Page/contact, independent Page cursors, atomic assignment history, deterministic locks, and cursor movement only on successful automatic assignment.
+- [ ] Require enabled Page membership, active/accepting status, fresh online presence, and capacity; enforce global and Page-specific workload limits under concurrency.
+- [ ] Reuse eligibility for initial assignment, backlog recovery, reopen, and timeout handoff; keep work unassigned and supervisor-visible when no agent qualifies.
+- [ ] Requeue open work on membership removal or account disablement and immediately revoke the former assignee's access.
+- [ ] Add a configurable unanswered timeout defaulting to 24 hours (allow 168 hours), durable per-conversation deadlines, restart-safe worker retries, and one replacement assignment at the saved deadline.
+- [ ] Preserve the original deadline across settings changes, cancel/reschedule correctly on eligible replies or access changes, and keep manual transfer as a separately audited action.
+- [ ] Verify concurrent arrivals, independent Page cursors, membership exclusions, multiple conversations/capacity, no replacement, replies racing the worker, late customer messages, restart recovery, and API/socket access loss.
+
+**Status:** Not started. **Tests/results:** pending. **External blockers:** isolated PostgreSQL/Redis services required for integration and worker checks. **Implementation commits:** pending.
+
+## Slice 8 — Reliable replies, realtime updates, and immediate access revocation
+
+- [ ] Separate Meta sends from database transactions using durable, idempotent send attempts and reconciliation of unknown outcomes; never silently resend an ambiguous send.
+- [ ] Expose server-derived reply eligibility, enforce the standard and approved Human Agent windows independently from assignment timeout, and dispatch only while the sender still owns the conversation.
+- [ ] Persist read state and server-derived needs-reply state; add inbox unread/needs-reply filters and waiting-time display where supported.
+- [ ] Publish assignment, message, status, and presence events through a durable outbox and cross-instance delivery; authorize audiences at delivery and evict former owners after transfer.
+- [ ] Refresh on reconnect and use bounded polling when sockets are unavailable; purge user-scoped data on sign-out or access loss.
+- [ ] Verify duplicate browser requests, transfer/send races, eligible and expired windows, cross-instance delivery, reconnect recovery, and former-owner HTTP/socket denial.
+
+**Status:** Not started. **Tests/results:** pending. **External blockers:** approved Human Agent permissions and cross-instance infrastructure need staging verification. **Implementation commits:** pending.
+
+## Slice 9 — Dashboard, Page Telemetry, and filtered Agent Handoffs report
+
+- [ ] Provide role-protected Dashboard, Page Telemetry, and Agent Handoffs screens and APIs; deny agent report access at the API.
+- [ ] Match shared legacy metrics for Page scope, date boundaries, response ranges, verified human reply sources, queue, and workload; keep live queue Page-scoped while period metrics follow date range.
+- [ ] Include unassigned work, Page health, and Page-level totals; unknown external senders appear only in Page totals unless attribution is verified.
+- [ ] Preserve reply history across transfers; count each timeout once against its original agent with the original threshold, excluding manual transfers and work still awaiting replacement.
+- [ ] Make the Timeout handoffs card open the filtered report with matching scope and total; verify report dates against synthetic `Facebook_` fixtures.
+
+**Status:** Not started. **Tests/results:** pending. **External blockers:** verified source attribution and representative legacy fixtures may limit exact parity. **Implementation commits:** pending.
+
+## Slice 10 — Web acceptance and staging verification
+
+- [ ] Complete Playwright coverage for login/refresh, inbound assignment, filters, history paging, reply, resolve, transfer, access revocation, reconnect, and queue recovery for two agents and one supervisor.
+- [ ] Verify mobile-width layouts, keyboard use, accessible themes/navigation, and consistent loading, empty, and error states.
+- [ ] Run backend typecheck, lint, unit, integration, E2E, and build checks; run frontend typecheck, lint, build, and relevant browser scenarios.
+- [ ] Use isolated PostgreSQL/Redis and synthetic data; test migrations, workers, deployment, and rollback without production customer data.
+- [ ] Verify two independent test Pages, Meta permissions/webhooks, token rotation, queue restart/retry, checkpoint recovery, Graph rate limits, and cross-instance event delivery.
+- [ ] Record staging observations and queue-health thresholds; do not claim pilot/production readiness without live verification.
+
+**Status:** Not started. **Tests/results:** pending. **External blockers:** staging services, Meta test Pages, and deployment/rollback access. **Implementation commits:** pending.
+
+## Slice 11 — Follow-up parity work
+
+- [ ] Add outbound media only after the text pipeline stabilizes; validate size, file type/signature, and filename server-side and reuse ownership, audit, send-attempt, and reply-window rules.
+- [ ] Add Page-scoped quick replies, password recovery, and an administrator audit viewer.
+- [ ] Audit session, assignment, send outcome, and Page configuration events with actor/resource IDs while excluding credentials and message bodies from ordinary audit metadata/logs.
+- [ ] Consider bulk account import only after permission, validation, and audit behavior are specified.
+- [ ] Verify attachments, recovery controls, audit permissions, Page scope, and sensitive-data redaction.
+
+**Status:** Not started. **Tests/results:** pending. **External blockers:** none identified. **Implementation commits:** pending.
+
+## Slice 12 — Post-web React Native/Expo app, APK releases, and Super Admin update policy
+
+- [ ] Start only after Slice 10 web acceptance; build Android-first React Native/Expo app with Convox sign-in, onboarding, and conversation access rules.
+- [ ] Add Super Admin release drafts for S3 or external APK delivery; verify package, signature, version/build, size, and SHA-256 before publish; keep artifacts outside Git.
+- [ ] Add signed-in release information/download page, reusable install links, audit events, and release-specific metadata.
+- [ ] Add a public pre-login update-policy endpoint scoped by platform/channel; force update only to a verified available build and keep rollback controls.
+- [ ] Implement optional and blocking update prompts using native build numbers; recheck on launch, resume, and reconnect; a failed check must not invent a forced state.
+- [ ] Use compatible Expo OTA channels/runtime policy; native changes require a signed EAS build; OTA updates never force a native update.
+- [ ] Verify upload/link failures, mismatched APKs, expired links, inaccessible external delivery, unavailable forced builds, installation over prior signed build, rollback, and OTA compatibility on physical devices.
+
+**Status:** Not started. **Tests/results:** pending. **External blockers:** S3 or approved external hosting, EAS signing/build access, and physical Android devices. **Implementation commits:** pending.
+
+## Cross-slice rollout gates
+
+- [ ] Staging: prove two independent synthetic test Pages; validate migrations/workers/frontend deploy and rollback; validate Meta permissions and webhook subscriptions.
+- [ ] Pilot: use a named supervisor, record any cutover watermark, compare read-only when the legacy inbox is active, pause routing/sends on rollback, and inspect unresolved send attempts before switching back.
+- [ ] Expand only after reviewing queue health, routing distribution, duplicate rates, and supervisor feedback; any legacy data migration requires a synthetic dry run first.
+- [ ] Defer SaaS tenancy, subscriptions, and billing.
+
+**Cross-slice status:** Not started. **Tests/results:** baseline backend checks are documented in the source plan; this checklist records only verification performed during implementation. **External blockers:** staging and live Meta access are currently unavailable from this workspace.
