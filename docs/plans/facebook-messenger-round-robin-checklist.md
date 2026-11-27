@@ -50,14 +50,21 @@ The requirements source is the workspace [Messenger round-robin plan](../../../d
 
 ## Slice 5 — Super Admin Page configuration, Page credentials, import dates, and agent memberships
 
-- [ ] Add Super Admin-only Page settings for immutable Meta Page ID, name, category, write-only token, connection health, and last sync; keep secrets out of reads and audit metadata.
-- [ ] Store Page credentials through a server-side secret reference and validate Page identity, permissions, and webhook subscription before activation.
-- [ ] Add per-Page inclusive conversation start date and IANA time zone (default `Asia/Manila`), storing the resolved UTC cutoff.
-- [ ] Support forward cutoff changes by hiding earlier data and cancelling deadlines based on excluded messages; require explicit backfill for a backward move and recheck cutoffs before batch commit.
-- [ ] Add an administrator searchable Page checklist for agent membership, including all, multiple, and empty selections; keep Page creation/configuration Super Admin-only.
-- [ ] Verify roles through UI and API, token secrecy, two Pages with different cutoffs, local-midnight boundaries, dormant threads, cutoff changes during sync, and mobile/keyboard checklist use.
+- [x] Add Super Admin-only Page settings and API for immutable Meta Page ID, name, category, write-only token, connection health, and last sync; keep the token out of reads and audit metadata.
+- [x] Encrypt Page tokens with a server-only key and persist them behind an opaque credential reference; verify Page identity, app permissions, and webhook subscription before activation using mocked Graph responses.
+- [ ] Connect the credential reference to a deployment-managed secret manager. Current local storage uses AES-GCM ciphertext in PostgreSQL with `PAGE_CREDENTIAL_ENCRYPTION_KEY`; no external secret-manager integration is configured.
+- [x] Add per-Page inclusive conversation start date and IANA time zone (default `Asia/Manila`), storing the resolved UTC cutoff. The date input maximum is today in the selected Page time zone, and create/update APIs reject future dates.
+- [x] Hide pre-cutoff conversations, counts, details, message history, status/assignment operations, and analytics; ignore pre-cutoff webhook messages while preserving old records. Verify that a fresh customer reply can surface a dormant thread with only in-scope history.
+- [x] Require explicit confirmation and audit the backward cutoff move; record `backfillPending` for the later importer.
+- [ ] Cancel routing deadlines based solely on excluded messages when a cutoff moves forward; timeout ownership and deadlines are implemented in Slice 7.
+- [ ] Recheck the current cutoff before a running import commits a batch; the importer is implemented in Slice 6.
+- [x] Add an administrator Page-membership checklist with search, checkboxes, select-visible, clear, multiple, and empty states; keep Page creation/configuration Super Admin-only.
+- [ ] Verify membership all/multiple/empty selections through the API and across roles, plus mobile-width and keyboard operation.
+- [x] Verify Page-settings role gates, token secrecy, two Pages with separate cutoffs, inclusive local-midnight behavior, stale-message rejection, forward visibility, and dormant-thread recovery.
+- [x] Reject future dates on both create and update. Browser verification confirmed the input `max` equals `2026-11-27` today in `Asia/Manila`.
+- [ ] Verify cutoff changes racing live sync and run a real Graph connection check against a test Page.
 
-**Status:** Not started. **Tests/results:** pending. **External blockers:** Meta Page tokens and webhook subscriptions for test Pages are needed for live connection checks. **Implementation commits:** pending.
+**Status:** Core configuration, cutoff, and membership UI implementation committed; importer/deadline integration, managed-vault wiring, live Meta, and broader membership acceptance remain open. **Tests/results:** Backend typecheck, lint, unit tests (8 suites / 40 tests), build, OpenAPI generation, Prisma validation, and migration deployment passed. Against isolated PostgreSQL/Redis, integration tests passed (9 tests) and E2E passed (4 suites / 15 tests), including future-date rejection for create and update, role restrictions, token redaction, mocked connection health, two Page cutoffs, exact local-midnight inclusion, stale-event rejection, forward hiding, and dormant-thread history scoping. Frontend typecheck, lint, and production build passed. Browser verification confirmed the date input maximum is today in the selected Page time zone and the Team & Routing membership controls render for a Super Admin. An initial E2E run shared Redis with the development server and an existing synthetic browser Super Admin; the final run used a fresh isolated database and Redis database and passed. **External blockers:** Live Meta credentials/test Page and a deployment-managed secret-manager service are unavailable. **Implementation commits:** frontend `80552d9`; backend `fedba35`.
 
 ## Slice 6 — Webhook ingestion, historical import, reconciliation, and PostgreSQL inbox/history
 
