@@ -6,6 +6,13 @@ const secrets = {
     'test-refresh-pepper-that-is-longer-than-thirty-two-chars',
 };
 
+const requiredSecrets = {
+  JWT_ACCESS_SECRET:
+    'synthetic-jwt-access-secret-00000000000000000000000000000000',
+  REFRESH_TOKEN_PEPPER:
+    'synthetic-refresh-token-pepper-0000000000000000000000000000000000',
+};
+
 describe('validateEnvironment', () => {
   it('builds a local PostgreSQL URL from DB settings when DATABASE_URL is absent', () => {
     const result = validateEnvironment({
@@ -43,5 +50,30 @@ describe('validateEnvironment', () => {
         REFRESH_TOKEN_PEPPER: secret,
       }),
     ).not.toThrow(secret);
+  });
+
+  it('accepts local HTTP Facebook callbacks and requires HTTPS for remote callbacks', () => {
+    const local = validateEnvironment({
+      ...requiredSecrets,
+      META_FACEBOOK_LOGIN_REDIRECT_URI:
+        'http://localhost:4000/api/v1/auth/facebook/callback',
+    });
+    expect(local.META_FACEBOOK_LOGIN_REDIRECT_URI).toBe(
+      'http://localhost:4000/api/v1/auth/facebook/callback',
+    );
+
+    expect(() =>
+      validateEnvironment({
+        ...requiredSecrets,
+        META_FACEBOOK_LOGIN_REDIRECT_URI:
+          'http://api.example.test/api/v1/auth/facebook/callback',
+      }),
+    ).toThrow('Facebook callback URL must use HTTPS except on localhost.');
+  });
+
+  it('allows the default Vite origins for local OAuth callbacks', () => {
+    const environment = validateEnvironment(requiredSecrets);
+    expect(environment.CORS_ORIGINS).toContain('http://localhost:5173');
+    expect(environment.CORS_ORIGINS).toContain('http://127.0.0.1:5173');
   });
 });

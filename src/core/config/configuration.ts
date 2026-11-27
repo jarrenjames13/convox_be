@@ -36,9 +36,29 @@ const environmentSchema = z.object({
   REFRESH_TOKEN_PEPPER: z.string().min(32),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   REDIS_URL: z.string().url().default('redis://localhost:6379'),
-  CORS_ORIGINS: z.string().default('http://localhost:3000'),
+  CORS_ORIGINS: z
+    .string()
+    .default(
+      'http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173',
+    ),
   META_APP_ID: optionalSecret,
   META_APP_SECRET: optionalSecret,
+  META_FACEBOOK_LOGIN_REDIRECT_URI: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .url()
+      .refine((value) => {
+        const url = new URL(value);
+        return (
+          url.protocol === 'https:' ||
+          (url.protocol === 'http:' &&
+            ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+        );
+      }, 'Facebook callback URL must use HTTPS except on localhost.')
+      .optional(),
+  ),
+  META_FACEBOOK_LOGIN_CONFIG_ID: optionalSecret,
   META_WEBHOOK_VERIFY_TOKEN: optionalSecret,
   META_GRAPH_API_VERSION: z.string().default('v26.0'),
   META_PAGE_ID: optionalSecret,

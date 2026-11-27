@@ -42,6 +42,11 @@ export interface OnboardingInput {
   confirmPassword: string;
 }
 
+export interface FacebookLinkSessionState {
+  isActive: boolean;
+  sessionVersion: number;
+}
+
 export const PASSWORD_RULE_MESSAGE =
   'Use at least 10 characters, including an uppercase letter, a lowercase letter, a number, and a special character.';
 
@@ -203,6 +208,25 @@ export class AuthService {
       this.hashToken(rawToken),
       new Date(),
     );
+  }
+
+  async getFacebookLinkSessionState(
+    userId: string,
+  ): Promise<FacebookLinkSessionState | null> {
+    const user = await this.repository.findCredentialsById(userId);
+    if (!user) return null;
+    return { isActive: user.isActive, sessionVersion: user.sessionVersion };
+  }
+
+  async createFacebookSession(
+    userId: string,
+    metadata: RequestMetadata,
+  ): Promise<TokenResponse> {
+    const user = await this.repository.findCredentialsById(userId);
+    if (!user?.isActive || user.mustChangePassword)
+      throw new UnauthorizedException('Facebook sign-in failed.');
+    await this.repository.updateLastLogin(user.id, new Date());
+    return this.createSession(user, randomUUID(), metadata);
   }
 
   private async createSession(

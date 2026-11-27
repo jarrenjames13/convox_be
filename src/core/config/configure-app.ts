@@ -9,7 +9,8 @@ import { HttpExceptionFilter } from '../common/http-exception.filter';
 export function configureApp(app: INestApplication): void {
   const config = app.get(ConfigService);
   const origins = (
-    config.get<string>('CORS_ORIGINS') ?? 'http://localhost:3000'
+    config.get<string>('CORS_ORIGINS') ??
+    'http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173'
   )
     .split(',')
     .map((origin) => origin.trim())

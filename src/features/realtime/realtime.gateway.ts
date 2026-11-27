@@ -33,7 +33,10 @@ type AuthenticatedSocket = Omit<Socket, 'data'> & {
       origin: string | undefined,
       callback: (error: Error | null, allow?: boolean) => void,
     ) => {
-      const allowed = (process.env.CORS_ORIGINS ?? 'http://localhost:3000')
+      const allowed = (
+        process.env.CORS_ORIGINS ??
+        'http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173'
+      )
         .split(',')
         .map((value) => value.trim());
       callback(null, !origin || allowed.includes(origin));

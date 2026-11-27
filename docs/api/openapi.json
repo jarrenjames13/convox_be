@@ -306,6 +306,235 @@
         ]
       }
     },
+    "/api/v1/auth/facebook/login": {
+      "post": {
+        "operationId": "FacebookOAuthController_login",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "authorizationUrl": "https://www.facebook.com/…",
+                    "callbackOrigin": "https://convox.example.com"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start Facebook sign-in for a linked account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/facebook/link": {
+      "post": {
+        "operationId": "FacebookOAuthController_link",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "authorizationUrl": "https://www.facebook.com/…",
+                    "callbackOrigin": "https://convox.example.com"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start Facebook linking for the current account",
+        "tags": [
+          "auth"
+        ]
+      },
+      "delete": {
+        "operationId": "FacebookOAuthController_unlink",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Facebook identity unlinked."
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unlink Facebook sign-in from the current account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/facebook/callback": {
+      "get": {
+        "operationId": "FacebookOAuthController_callback",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Complete a Facebook sign-in or account link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/facebook/session": {
+      "post": {
+        "operationId": "FacebookOAuthController_redeemSession",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FacebookSessionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthTokenResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Redeem a one-time Facebook sign-in ticket",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/facebook/status": {
+      "get": {
+        "operationId": "FacebookOAuthController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "linked": true
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Check whether Facebook is linked to the account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/seed/status": {
       "get": {
         "operationId": "BootstrapController_status",
@@ -2102,6 +2331,20 @@
           "currentPassword",
           "newPassword",
           "confirmPassword"
+        ]
+      },
+      "FacebookSessionDto": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 40,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "ticket"
         ]
       },
       "CreateSuperAdminDto": {

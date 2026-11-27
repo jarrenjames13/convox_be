@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { AgentsService } from '../src/features/agents/application/agents.service';
 import { AnalyticsService } from '../src/features/analytics/application/analytics.service';
 import { AuthService } from '../src/features/auth/application/auth.service';
+import { FacebookOAuthService } from '../src/features/auth/application/facebook-oauth.service';
 import { BootstrapService } from '../src/features/bootstrap/application/bootstrap.service';
 import { ConversationsService } from '../src/features/conversations/application/conversations.service';
 import { FacebookPagesService } from '../src/features/facebook-pages/application/facebook-pages.service';
@@ -15,6 +16,7 @@ import { UsersService } from '../src/features/users/application/users.service';
 import { AgentsController } from '../src/features/agents/presentation/http/agents.controller';
 import { AnalyticsController } from '../src/features/analytics/presentation/http/analytics.controller';
 import { AuthController } from '../src/features/auth/presentation/http/auth.controller';
+import { FacebookOAuthController } from '../src/features/auth/presentation/http/facebook-oauth.controller';
 import { BootstrapController } from '../src/features/bootstrap/presentation/http/bootstrap.controller';
 import { ConversationsController } from '../src/features/conversations/presentation/http/conversations.controller';
 import { FacebookPagesController } from '../src/features/facebook-pages/presentation/http/facebook-pages.controller';
@@ -30,6 +32,7 @@ import { RedisService } from '../src/core/redis/redis.service';
   controllers: [
     HealthController,
     AuthController,
+    FacebookOAuthController,
     BootstrapController,
     AgentsController,
     FacebookPagesController,
@@ -40,6 +43,7 @@ import { RedisService } from '../src/core/redis/redis.service';
   ],
   providers: [
     { provide: AuthService, useValue: {} },
+    { provide: FacebookOAuthService, useValue: {} },
     { provide: BootstrapService, useValue: {} },
     { provide: AgentsService, useValue: {} },
     { provide: FacebookPagesService, useValue: {} },

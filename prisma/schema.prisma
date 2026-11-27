@@ -94,6 +94,7 @@ model User {
   assignmentsMade       ConversationAssignment[] @relation("AssignmentActor")
   messagesSent          Message[]                @relation("MessageSender")
   refreshTokens         RefreshToken[]
+  facebookIdentities    FacebookIdentity[]
   auditLogs             AuditLog[]
   routingStates         RoutingState[]           @relation("RoutingCursorAgent")
 
@@ -106,6 +107,19 @@ model SetupState {
   completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
 
   @@map("setup_state")
+}
+
+model FacebookIdentity {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  appId          String   @map("app_id") @db.VarChar(64)
+  providerUserId String   @map("provider_user_id") @db.VarChar(128)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([appId, providerUserId])
+  @@unique([userId, appId])
+  @@map("facebook_identities")
 }
 
 model AgentProfile {
