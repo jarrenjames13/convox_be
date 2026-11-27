@@ -14,14 +14,14 @@ The requirements source is the workspace [Messenger round-robin plan](../../../d
 
 ## Slice 2 — Backend API contracts and frontend shell
 
-- [ ] Publish typed OpenAPI contracts for auth, conversations, messages, Pages, agents, assignment outcomes, and stable errors while preserving existing `/api/v1` clients.
-- [ ] Enforce the same Page membership, assignee, and supervisor authorization rules for list, search, counts, detail, history, sends, status, and realtime paths.
-- [ ] Build the React/TypeScript/Vite/pnpm shell against mocked typed contracts, with routing, API client, Query cache, UI state, and Socket.IO client.
-- [ ] Apply the supplied palette to light and dark themes; honor system preference, persist selection, and prevent a flash of the wrong theme.
-- [ ] Implement the responsive collapsible sidebar, role-aware destinations, keyboard access, accessible icon labels/tooltips, and mobile drawer.
-- [ ] Verify focus visibility, text contrast, notification colors, theme persistence, sidebar persistence, and both viewport modes.
+- [x] Publish typed OpenAPI contracts for auth, conversations, messages, Pages, agents, assignment outcomes, and stable errors while preserving existing `/api/v1` clients.
+- [ ] Enforce the same Page membership, assignee, and supervisor authorization rules for list, search, counts, detail, history, sends, status, and realtime paths. Existing route tests cover the current assignment/detail/send/status/socket rules and Page catalog scope; search/count endpoints are not present in the baseline and remain tracked for later API work.
+- [x] Build the React/TypeScript/Vite/pnpm shell against mocked typed contracts, with routing, API client, Query cache, UI state, and Socket.IO client.
+- [x] Apply the supplied palette to light and dark themes; honor system preference, persist selection, and prevent a flash of the wrong theme.
+- [x] Implement the responsive collapsible sidebar, role-aware destinations, keyboard access, accessible icon labels/tooltips, and mobile drawer.
+- [x] Verify focus visibility, text contrast, theme persistence, sidebar persistence, and both viewport modes. Sonner is configured with the active theme and rich colors; no shell flow currently emits a toast for a visual toast-state check.
 
-**Status:** Not started. **Tests/results:** pending. **External blockers:** none identified. **Implementation commits:** pending in both repositories.
+**Status:** Foundation complete; full authorization verification for future search/count/history endpoints is deferred until those endpoints land in later slices. **Tests/results:** backend typecheck, lint, unit tests (4 suites / 18 tests), build, and OpenAPI generation passed. `db:deploy` passed on isolated PostgreSQL; integration tests passed (9 tests) and E2E passed (4 tests) against isolated PostgreSQL/Redis, then the Compose project and volumes were removed. Frontend typecheck, lint, and production build passed. Browser acceptance verified role-aware navigation, saved light/dark choice, saved desktop sidebar collapse, keyboard skip link/focus ring, and the mobile drawer opening and Escape-to-close at 390×844. Contrast calculations passed for primary text, muted text, buttons, status colors, and focus ring; light muted gray was darkened slightly to `#707070` (4.63:1 against `#FFF5F5`). **External blockers:** no Meta credentials are required for this slice; search/count/history endpoints remain future work. **Implementation commits:** frontend `5b58061`, `5710e12`; backend `2f34baf`.
 
 ## Slice 3 — First-launch setup, generated credentials, username sign-in, and required onboarding
 
