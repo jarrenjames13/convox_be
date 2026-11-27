@@ -10,7 +10,7 @@ The requirements source is the workspace [Messenger round-robin plan](../../../d
 - [x] Initialize the empty local `convox_fe/` checkout on `main` and configure its `origin`.
 - [x] Create this plan-derived checklist with one section per requested slice.
 
-**Status:** Complete. **Verification:** read-only Git status/remotes; GitHub repository metadata and branch lookup; no code tests apply. Git CLI could not resolve `github.com`; no network clone or push was attempted. The backend `.env.example` change is preserved and will be staged with the matching feature work. **Blockers:** upstream frontend is empty; local Git network access is unavailable. **Implementation commits:** frontend `630bd8f`; backend `90e00a0`.
+**Status:** Complete. **Verification:** read-only Git status/remotes; GitHub repository metadata and branch lookup; no code tests apply. Git CLI could not resolve `github.com`; no network clone or push was attempted. The pre-existing backend `.env.example` entries were reviewed and included with Slice 3. **Blockers:** upstream frontend is empty; local Git network access is unavailable. **Implementation commits:** frontend `630bd8f`; backend `90e00a0`.
 
 ## Slice 2 — Backend API contracts and frontend shell
 
@@ -25,16 +25,16 @@ The requirements source is the workspace [Messenger round-robin plan](../../../d
 
 ## Slice 3 — First-launch setup, generated credentials, username sign-in, and required onboarding
 
-- [ ] Add a closed-by-default `/seed` flow requiring a configured high-entropy token; rate-limit attempts and do not expose the token in URLs, responses, or logs.
-- [ ] Lock a singleton setup record and atomically check existing Super Admins and completion state, create the first account, audit it, and persist completion; keep setup closed across restart, token change, deactivation, and account removal.
-- [ ] Add case-insensitive unique usernames while retaining email sign-in during migration; support the first account before profile email/name exists.
-- [ ] Generate a cryptographically random 16-character alphanumeric password for authorized account creation; hash it, disclose it once with `Cache-Control: no-store`, and never persist or log plaintext.
-- [ ] Require first-login onboarding for all roles: full name, unique valid email, current password, and a different new password with the stated complexity rules and confirmation.
-- [ ] Restrict pending accounts to onboarding, linking, and sign-out across HTTP, refresh, and realtime; atomically complete onboarding, replace the password, revoke limited sessions, and issue a full session.
-- [ ] Show one-time credentials only in a temporary success dialog with a single-action copy button; reload/close must discard them and ordinary account reads must omit passwords.
-- [ ] Verify wrong/missing tokens, concurrent first setup requests, inactive pre-existing Super Admins, direct API calls, stale forms, password rules, every role, and pending-session restrictions.
+- [x] Add a closed-by-default `/seed` flow requiring a configured high-entropy token; rate-limit attempts and do not expose the token in URLs, responses, or logs.
+- [x] Lock a singleton setup record and atomically check existing Super Admins and completion state, create the first account, audit it, and persist completion; keep setup closed across restart, token change, deactivation, and account removal.
+- [x] Add case-insensitive unique usernames while retaining email sign-in during migration; support the first account before profile email/name exists.
+- [x] Generate a cryptographically random 16-character alphanumeric password for authorized account creation; hash it, disclose it once with `Cache-Control: no-store`, and never persist or log plaintext.
+- [x] Require first-login onboarding for all roles: full name, unique valid email, current password, and a different new password with the stated complexity rules and confirmation.
+- [x] Restrict pending accounts to onboarding, linking, and sign-out across HTTP, refresh, and realtime; atomically complete onboarding, replace the password, revoke limited sessions, and issue a full session.
+- [x] Show one-time credentials only in a temporary success dialog with a single-action copy button; reload/close must discard them and ordinary account reads must omit passwords.
+- [x] Verify wrong/missing tokens, concurrent first setup requests, inactive pre-existing Super Admins, direct API calls, stale forms, password rules, every role, and pending-session restrictions.
 
-**Status:** Not started. **Tests/results:** pending. **External blockers:** isolated PostgreSQL/Redis needed for transactional and multi-replica checks. **Implementation commits:** pending.
+**Status:** Complete. **Tests/results:** Backend typecheck, lint, unit tests (4 suites / 18 tests), build, and OpenAPI generation passed. Against isolated PostgreSQL and Redis: `db:deploy`, integration tests (9), and E2E suites (2 suites / 7 tests) passed, covering setup locking, token failures, generated credentials, username/email login, onboarding validation, session invalidation, and pending HTTP/socket restrictions. Frontend typecheck, lint, and production build passed. Browser acceptance verified `/seed`, sign-in/onboarding at desktop and 390×844, a team-created agent's one-time credentials dialog and dismissal, plus logo-click expansion and the dedicated collapse button appearing only while expanded. **External blockers:** no Slice 3 blockers; live Meta configuration is required for Slice 4 verification. **Implementation commits:** frontend `8f08fe3`; backend `6513056`.
 
 ## Slice 4 — Facebook account linking and linked-account sign-in
 
