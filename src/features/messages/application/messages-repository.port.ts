@@ -22,7 +22,7 @@ export interface MessagesRepository {
     },
     send: (
       context: ReplyContext,
-      actor: AuthenticatedUser,
+      actor: Pick<AuthenticatedUser, 'id' | 'role'>,
     ) => Promise<SendTextMessageResult>,
   ): Promise<{
     message: Message;

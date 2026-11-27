@@ -38,12 +38,18 @@ async function seed(): Promise<void> {
     const admin = await tx.user.upsert({
       where: { email },
       create: {
+        username: 'dev-super-admin',
         email,
         passwordHash: adminHash,
         fullName: 'Development Super Admin',
         role: 'SUPER_ADMIN',
       },
       update: {},
+    });
+    await tx.setupState.upsert({
+      where: { id: 'primary' },
+      create: { id: 'primary', completedAt: new Date() },
+      update: { completedAt: new Date() },
     });
     const page = await tx.facebookPage.upsert({
       where: { metaPageId },
@@ -63,6 +69,7 @@ async function seed(): Promise<void> {
       const agent = await tx.user.upsert({
         where: { email: agentEmail },
         create: {
+          username: agentEmail.split('@')[0],
           email: agentEmail,
           passwordHash: agentHash,
           fullName,

@@ -3,8 +3,7 @@ import type { PresenceStatus, UserRole } from '@prisma/client';
 export const AGENTS_REPOSITORY = Symbol('AGENTS_REPOSITORY');
 
 export interface CreateAgentInput {
-  email: string;
-  fullName: string;
+  username: string;
   passwordHash: string;
   maxActiveConversations: number;
   actorUserId: string;
@@ -31,10 +30,13 @@ export interface AgentView {
   updatedAt: Date;
   user: {
     id: string;
-    email: string;
-    fullName: string;
+    username: string;
+    email: string | null;
+    fullName: string | null;
+    preferredName: string | null;
     role: UserRole;
     isActive: boolean;
+    mustChangePassword: boolean;
   };
 }
 

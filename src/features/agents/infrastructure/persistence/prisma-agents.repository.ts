@@ -19,10 +19,13 @@ const safeAgentSelection = {
   user: {
     select: {
       id: true,
+      username: true,
       email: true,
       fullName: true,
+      preferredName: true,
       role: true,
       isActive: true,
+      mustChangePassword: true,
     },
   },
 } satisfies Prisma.AgentProfileSelect;
@@ -49,10 +52,13 @@ export class PrismaAgentsRepository implements AgentRepository {
     return this.prisma.$transaction(async (transaction) => {
       const user = await transaction.user.create({
         data: {
-          email: input.email.toLowerCase(),
+          username: input.username,
+          email: null,
           passwordHash: input.passwordHash,
-          fullName: input.fullName,
+          fullName: null,
+          preferredName: null,
           role: 'AGENT',
+          mustChangePassword: true,
           agentProfile: {
             create: { maxActiveConversations: input.maxActiveConversations },
           },

@@ -56,6 +56,7 @@ describe('Messenger API workflow (E2E)', () => {
     adminPassword = password;
     const admin = await prisma.user.create({
       data: {
+        username: `super-${suffix}`,
         email,
         fullName: 'E2E Super Admin',
         passwordHash: await argon2.hash(password),
@@ -384,30 +385,52 @@ describe('Messenger API workflow (E2E)', () => {
   });
 
   it('restricts administrator creation to Super Admins', async () => {
-    const email = `admin-${suffix}@example.test`;
-    const password = 'e2e-admin-account-password';
+    const username = `new-admin-${suffix}`;
     const created = await appRequest()
       .post('/api/v1/users/admins')
       .set(bearer(adminToken))
-      .send({ email, fullName: 'E2E Admin', password })
+      .send({ username })
       .expect(201);
-    expect(
-      body<{ passwordHash?: string }>(created).passwordHash,
-    ).toBeUndefined();
+    const createdAccount = body<{
+      user: { passwordHash?: string };
+      credentials: { temporaryPassword: string };
+    }>(created);
+    expect(created.headers['cache-control']).toMatch(/no-store/i);
+    expect(createdAccount.user).not.toHaveProperty('passwordHash');
+    const temporaryPassword = createdAccount.credentials.temporaryPassword;
 
     const login = await appRequest()
       .post('/api/v1/auth/login')
-      .send({ email, password })
+      .send({ identifier: username, password: temporaryPassword })
       .expect(200);
-    const adminAccess = body<{ accessToken: string }>(login).accessToken;
+    const pending = body<{
+      accessToken: string;
+      user: { mustChangePassword: boolean };
+    }>(login);
+    expect(pending.user.mustChangePassword).toBe(true);
+    await appRequest()
+      .post('/api/v1/users/admins')
+      .set(bearer(pending.accessToken))
+      .send({ username: `blocked-${suffix}` })
+      .expect(403);
+    const email = `${username}@example.test`;
+    const newPassword = 'Convox-Admin-Onboarding-42!';
+    const completed = await appRequest()
+      .patch('/api/v1/auth/onboarding')
+      .set(bearer(pending.accessToken))
+      .send({
+        fullName: 'E2E Admin',
+        email,
+        currentPassword: temporaryPassword,
+        newPassword,
+        confirmPassword: newPassword,
+      })
+      .expect(200);
+    const adminAccess = body<{ accessToken: string }>(completed).accessToken;
     await appRequest()
       .post('/api/v1/users/admins')
       .set(bearer(adminAccess))
-      .send({
-        email: `blocked-${suffix}@example.test`,
-        fullName: 'Blocked',
-        password,
-      })
+      .send({ username: `blocked-${suffix}` })
       .expect(403);
   });
 
@@ -456,20 +479,45 @@ describe('Messenger API workflow (E2E)', () => {
   async function createAgent(
     name: string,
   ): Promise<{ id: string; accessToken: string }> {
-    const email = `${name.toLowerCase()}-${suffix}@example.test`;
-    const password = `agent-${name.toLowerCase()}-password`;
+    const username = `${name.toLowerCase()}-${suffix}`;
     const created = await appRequest()
       .post('/api/v1/agents')
       .set(bearer(adminToken))
-      .send({ email, fullName: name, password, maxActiveConversations: 5 })
+      .send({ username, maxActiveConversations: 5 })
       .expect(201);
+    const createdAccount = body<{
+      agent: { userId: string };
+      credentials: { temporaryPassword: string };
+    }>(created);
+    expect(created.headers['cache-control']).toMatch(/no-store/i);
     const login = await appRequest()
       .post('/api/v1/auth/login')
-      .send({ email, password })
+      .send({
+        identifier: username,
+        password: createdAccount.credentials.temporaryPassword,
+      })
+      .expect(200);
+    const pending = body<{
+      accessToken: string;
+      user: { mustChangePassword: boolean };
+    }>(login);
+    expect(pending.user.mustChangePassword).toBe(true);
+    const email = `${username}@example.test`;
+    const initialPassword = createdAccount.credentials.temporaryPassword;
+    const completed = await appRequest()
+      .patch('/api/v1/auth/onboarding')
+      .set(bearer(pending.accessToken))
+      .send({
+        fullName: name,
+        email,
+        currentPassword: initialPassword,
+        newPassword: `Convox-${name}-Test-Password-42!`,
+        confirmPassword: `Convox-${name}-Test-Password-42!`,
+      })
       .expect(200);
     return {
-      id: body<{ userId: string }>(created).userId,
-      accessToken: body<{ accessToken: string }>(login).accessToken,
+      id: createdAccount.agent.userId,
+      accessToken: body<{ accessToken: string }>(completed).accessToken,
     };
   }
 

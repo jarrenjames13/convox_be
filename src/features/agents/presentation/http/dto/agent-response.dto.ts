@@ -5,17 +5,25 @@ export class AgentUserSummaryDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ format: 'email' })
-  email!: string;
+  @ApiProperty() username!: string;
 
-  @ApiProperty()
-  fullName!: string;
+  @ApiProperty({ format: 'email', nullable: true })
+  email!: string | null;
+
+  @ApiProperty({ nullable: true })
+  fullName!: string | null;
+
+  @ApiProperty({ nullable: true })
+  preferredName!: string | null;
 
   @ApiProperty({ enum: UserRole, enumName: 'UserRole' })
   role!: UserRole;
 
   @ApiProperty()
   isActive!: boolean;
+
+  @ApiProperty()
+  mustChangePassword!: boolean;
 }
 
 export class AgentSummaryResponseDto {
@@ -42,4 +50,16 @@ export class AgentSummaryResponseDto {
 
   @ApiProperty({ type: AgentUserSummaryDto })
   user!: AgentUserSummaryDto;
+}
+
+export class CreateAgentCredentialsDto {
+  @ApiProperty() username!: string;
+  @ApiProperty() temporaryPassword!: string;
+}
+
+export class CreateAgentResponseDto {
+  @ApiProperty({ type: AgentSummaryResponseDto })
+  agent!: AgentSummaryResponseDto;
+  @ApiProperty({ type: CreateAgentCredentialsDto })
+  credentials!: CreateAgentCredentialsDto;
 }

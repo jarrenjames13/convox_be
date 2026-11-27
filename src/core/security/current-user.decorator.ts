@@ -1,13 +1,24 @@
-import { createParamDecorator, ExecutionContext } from '@nestjs/common';
+import {
+  createParamDecorator,
+  ExecutionContext,
+  SetMetadata,
+} from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 
 export interface AuthenticatedUser {
   id: string;
-  email: string;
-  fullName: string;
+  username: string;
+  email: string | null;
+  fullName: string | null;
+  preferredName: string | null;
   role: UserRole;
   isActive: boolean;
+  mustChangePassword: boolean;
 }
+
+export const ALLOW_PENDING_ONBOARDING = 'allowPendingOnboarding';
+export const AllowPendingOnboarding = () =>
+  SetMetadata(ALLOW_PENDING_ONBOARDING, true);
 
 export const CurrentUser = createParamDecorator(
   (_data: unknown, context: ExecutionContext): AuthenticatedUser =>

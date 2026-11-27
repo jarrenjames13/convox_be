@@ -4,6 +4,7 @@ import * as argon2 from 'argon2';
 import { REALTIME_PUBLISHER } from '../../../core/realtime/realtime-publisher.port';
 import type { RealtimePublisher } from '../../../core/realtime/realtime-publisher.port';
 import { ApplicationException } from '../../../core/common/application.exception';
+import { generateTemporaryPassword } from '../../../core/security/generated-password';
 import { AGENTS_REPOSITORY } from './agents-repository.port';
 import type {
   AgentRepository,
@@ -33,19 +34,22 @@ export class AgentsService {
     return agent;
   }
 
-  async create(
-    input: Omit<CreateAgentInput, 'passwordHash'> & { password: string },
-  ) {
+  async create(input: Omit<CreateAgentInput, 'passwordHash'>) {
+    const temporaryPassword = generateTemporaryPassword();
     try {
-      return await this.repository.create({
+      const agent = await this.repository.create({
         ...input,
-        passwordHash: await argon2.hash(input.password),
+        passwordHash: await argon2.hash(temporaryPassword),
       });
+      return {
+        agent,
+        credentials: { username: agent.user.username, temporaryPassword },
+      };
     } catch (error) {
       if (isUniqueConstraint(error)) {
         throw new ApplicationException(
-          'EMAIL_ALREADY_EXISTS',
-          'An account with this email already exists.',
+          'USERNAME_ALREADY_EXISTS',
+          'An account with this username already exists.',
           HttpStatus.CONFLICT,
         );
       }

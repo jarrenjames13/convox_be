@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { ApplicationException } from '../../../core/common/application.exception';
+import { generateTemporaryPassword } from '../../../core/security/generated-password';
 import { USERS_REPOSITORY } from './users-repository.port';
 import type { UsersRepository } from './users-repository.port';
 
@@ -12,24 +13,23 @@ export class UsersService {
   listAdmins() {
     return this.repository.listAdmins();
   }
-  async createAdmin(input: {
-    email: string;
-    fullName: string;
-    password: string;
-    actorId: string;
-  }) {
+  async createAdmin(input: { username: string; actorId: string }) {
+    const temporaryPassword = generateTemporaryPassword();
     try {
-      return await this.repository.createAdmin({
-        email: input.email.trim().toLowerCase(),
-        fullName: input.fullName,
-        passwordHash: await argon2.hash(input.password),
+      const user = await this.repository.createAdmin({
+        username: input.username.trim().toLowerCase(),
+        passwordHash: await argon2.hash(temporaryPassword),
         actorId: input.actorId,
       });
+      return {
+        user,
+        credentials: { username: user.username, temporaryPassword },
+      };
     } catch (error) {
       if (isUniqueConstraintError(error))
         throw new ApplicationException(
-          'EMAIL_ALREADY_EXISTS',
-          'An account with this email already exists.',
+          'USERNAME_ALREADY_EXISTS',
+          'An account with this username already exists.',
           HttpStatus.CONFLICT,
         );
       throw error;

@@ -4,11 +4,17 @@ export const AUTH_REPOSITORY = Symbol('AUTH_REPOSITORY');
 
 export interface AuthIdentity {
   id: string;
-  email: string;
-  fullName: string;
+  username: string;
+  email: string | null;
+  fullName: string | null;
+  preferredName: string | null;
   role: UserRole;
   isActive: boolean;
+  mustChangePassword: boolean;
+  sessionVersion: number;
 }
+
+export type PublicAuthIdentity = Omit<AuthIdentity, 'sessionVersion'>;
 
 export interface AuthCredentials extends AuthIdentity {
   passwordHash: string;
@@ -28,7 +34,10 @@ export type RotationResult =
   | { status: 'invalid' | 'replayed' | 'disabled' };
 
 export interface AuthRepository {
-  findCredentialsByEmail(email: string): Promise<AuthCredentials | null>;
+  findCredentialsByIdentifier(
+    identifier: string,
+  ): Promise<AuthCredentials | null>;
+  findCredentialsById(userId: string): Promise<AuthCredentials | null>;
   updateLastLogin(userId: string, at: Date): Promise<void>;
   createRefreshToken(input: RefreshTokenRecordInput): Promise<void>;
   rotateRefreshToken(input: {
@@ -37,4 +46,14 @@ export interface AuthRepository {
     now: Date;
   }): Promise<RotationResult>;
   revokeRefreshTokenFamily(tokenHash: string, at: Date): Promise<void>;
+  completeOnboarding(input: {
+    userId: string;
+    expectedPasswordHash: string;
+    fullName: string;
+    preferredName: string | null;
+    email: string;
+    passwordHash: string;
+    completedAt: Date;
+    refreshToken: RefreshTokenRecordInput;
+  }): Promise<AuthIdentity | null>;
 }

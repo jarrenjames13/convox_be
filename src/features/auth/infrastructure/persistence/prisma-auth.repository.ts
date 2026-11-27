@@ -12,15 +12,44 @@ import {
 export class PrismaAuthRepository implements AuthRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findCredentialsByEmail(email: string): Promise<AuthCredentials | null> {
-    return this.prisma.user.findUnique({
-      where: { email },
+  findCredentialsByIdentifier(
+    identifier: string,
+  ): Promise<AuthCredentials | null> {
+    return this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { username: { equals: identifier, mode: 'insensitive' } },
+          { email: { equals: identifier, mode: 'insensitive' } },
+        ],
+      },
       select: {
         id: true,
+        username: true,
         email: true,
         fullName: true,
+        preferredName: true,
         role: true,
         isActive: true,
+        mustChangePassword: true,
+        sessionVersion: true,
+        passwordHash: true,
+      },
+    });
+  }
+
+  findCredentialsById(userId: string): Promise<AuthCredentials | null> {
+    return this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        fullName: true,
+        preferredName: true,
+        role: true,
+        isActive: true,
+        mustChangePassword: true,
+        sessionVersion: true,
         passwordHash: true,
       },
     });
@@ -70,10 +99,14 @@ export class PrismaAuthRepository implements AuthRepository {
           user: {
             select: {
               id: true,
+              username: true,
               email: true,
               fullName: true,
+              preferredName: true,
               role: true,
               isActive: true,
+              mustChangePassword: true,
+              sessionVersion: true,
             },
           },
         },
@@ -135,6 +168,76 @@ export class PrismaAuthRepository implements AuthRepository {
       await transaction.refreshToken.updateMany({
         where: { familyId: token.familyId, revokedAt: null },
         data: { revokedAt: at },
+      });
+    });
+  }
+
+  completeOnboarding(input: {
+    userId: string;
+    expectedPasswordHash: string;
+    fullName: string;
+    preferredName: string | null;
+    email: string;
+    passwordHash: string;
+    completedAt: Date;
+    refreshToken: RefreshTokenRecordInput;
+  }): Promise<AuthIdentity | null> {
+    return this.prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT id FROM users WHERE id = ${input.userId}::uuid FOR UPDATE`;
+      const current = await transaction.user.findUnique({
+        where: { id: input.userId },
+        select: {
+          passwordHash: true,
+          mustChangePassword: true,
+          isActive: true,
+        },
+      });
+      if (
+        !current?.isActive ||
+        !current.mustChangePassword ||
+        current.passwordHash !== input.expectedPasswordHash
+      )
+        return null;
+
+      await transaction.user.update({
+        where: { id: input.userId },
+        data: {
+          fullName: input.fullName,
+          preferredName: input.preferredName,
+          email: input.email,
+          passwordHash: input.passwordHash,
+          mustChangePassword: false,
+          onboardingCompletedAt: input.completedAt,
+          sessionVersion: { increment: 1 },
+        },
+      });
+      await transaction.refreshToken.updateMany({
+        where: { userId: input.userId, revokedAt: null },
+        data: { revokedAt: input.completedAt },
+      });
+      await transaction.refreshToken.create({
+        data: {
+          userId: input.refreshToken.userId,
+          tokenHash: input.refreshToken.tokenHash,
+          familyId: input.refreshToken.familyId,
+          expiresAt: input.refreshToken.expiresAt,
+          userAgent: input.refreshToken.userAgent,
+          ipAddress: input.refreshToken.ipAddress,
+        },
+      });
+      return transaction.user.findUniqueOrThrow({
+        where: { id: input.userId },
+        select: {
+          id: true,
+          username: true,
+          email: true,
+          fullName: true,
+          preferredName: true,
+          role: true,
+          isActive: true,
+          mustChangePassword: true,
+          sessionVersion: true,
+        },
       });
     });
   }

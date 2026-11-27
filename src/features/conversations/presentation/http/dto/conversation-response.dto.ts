@@ -31,8 +31,8 @@ export class ConversationAgentResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty()
-  fullName!: string;
+  @ApiProperty({ nullable: true })
+  fullName!: string | null;
 
   @ApiProperty({ enum: UserRole, enumName: 'UserRole' })
   role!: UserRole;
@@ -117,8 +117,8 @@ export class ConversationAssignmentAgentResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty()
-  fullName!: string;
+  @ApiProperty({ nullable: true })
+  fullName!: string | null;
 }
 
 export class ConversationAssignmentResponseDto {

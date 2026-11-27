@@ -29,6 +29,10 @@ const environmentSchema = z.object({
   DB_SSL_REJECT_UNAUTHORIZED: z.enum(['true', 'false']).optional(),
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).default(900),
+  SUPER_ADMIN_BOOTSTRAP_TOKEN: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    optionalSecret,
+  ),
   REFRESH_TOKEN_PEPPER: z.string().min(32),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   REDIS_URL: z.string().url().default('redis://localhost:6379'),

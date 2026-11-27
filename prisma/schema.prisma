@@ -74,11 +74,16 @@ enum AssignmentType {
 
 model User {
   id                    String                   @id @default(uuid()) @db.Uuid
-  email                 String                   @unique @db.VarChar(320)
+  username              String                   @unique @db.Citext
+  email                 String?                  @unique @db.Citext
   passwordHash          String                   @map("password_hash") @db.VarChar(255)
-  fullName              String                   @map("full_name") @db.VarChar(160)
+  fullName              String?                  @map("full_name") @db.VarChar(160)
+  preferredName         String?                  @map("preferred_name") @db.VarChar(160)
   role                  UserRole
   isActive              Boolean                  @default(true) @map("is_active")
+  mustChangePassword    Boolean                  @default(false) @map("must_change_password")
+  onboardingCompletedAt DateTime?                @map("onboarding_completed_at") @db.Timestamptz(6)
+  sessionVersion        Int                      @default(0) @map("session_version")
   lastLoginAt           DateTime?                @map("last_login_at") @db.Timestamptz(6)
   createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -94,6 +99,13 @@ model User {
 
   @@index([role, isActive])
   @@map("users")
+}
+
+model SetupState {
+  id          String    @id @db.VarChar(20)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  @@map("setup_state")
 }
 
 model AgentProfile {

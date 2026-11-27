@@ -19,7 +19,11 @@ import type {
 } from '../../core/realtime/realtime-publisher.port';
 
 type AuthenticatedSocket = Omit<Socket, 'data'> & {
-  data: { user?: AuthenticatedUser; expiresAt?: number };
+  data: {
+    user?: AuthenticatedUser;
+    expiresAt?: number;
+    sessionVersion?: number;
+  };
 };
 
 @WebSocketGateway({
@@ -66,15 +70,37 @@ export class RealtimeGateway implements OnGatewayInit, RealtimePublisher {
         ? authToken
         : socket.handshake.headers.authorization?.replace(/^Bearer\s+/i, '');
     if (!token) throw new Error('UNAUTHORIZED');
-    const payload = await this.jwt.verifyAsync<{ sub?: string; exp?: number }>(
-      token,
-    );
-    if (typeof payload.sub !== 'string' || typeof payload.exp !== 'number')
+    const payload = await this.jwt.verifyAsync<{
+      sub?: string;
+      exp?: number;
+      sv?: number;
+    }>(token);
+    if (
+      typeof payload.sub !== 'string' ||
+      typeof payload.exp !== 'number' ||
+      typeof payload.sv !== 'number'
+    )
       throw new Error('UNAUTHORIZED');
-    const user = await this.loadUser(payload.sub);
-    if (!user?.isActive) throw new Error('UNAUTHORIZED');
+    const record = await this.loadUser(payload.sub);
+    if (
+      !record?.isActive ||
+      record.mustChangePassword ||
+      record.sessionVersion !== payload.sv
+    )
+      throw new Error('UNAUTHORIZED');
+    const user: AuthenticatedUser = {
+      id: record.id,
+      username: record.username,
+      email: record.email,
+      fullName: record.fullName,
+      preferredName: record.preferredName,
+      role: record.role,
+      isActive: record.isActive,
+      mustChangePassword: record.mustChangePassword,
+    };
     socket.data.user = user;
     socket.data.expiresAt = payload.exp * 1000;
+    socket.data.sessionVersion = payload.sv;
     await socket.join(`user:${user.id}`);
     if (user.role === 'AGENT') await socket.join(`agent:${user.id}`);
     if (ROLE_PERMISSIONS[user.role].has(Permission.ConversationsViewAll))
@@ -86,10 +112,14 @@ export class RealtimeGateway implements OnGatewayInit, RealtimePublisher {
       where: { id },
       select: {
         id: true,
+        username: true,
         email: true,
         fullName: true,
+        preferredName: true,
         role: true,
         isActive: true,
+        mustChangePassword: true,
+        sessionVersion: true,
       },
     });
   }
@@ -105,12 +135,25 @@ export class RealtimeGateway implements OnGatewayInit, RealtimePublisher {
       socket.disconnect(true);
       return null;
     }
-    const user = await this.loadUser(socket.data.user.id);
-    if (!user?.isActive) {
+    const record = await this.loadUser(socket.data.user.id);
+    if (
+      !record?.isActive ||
+      record.mustChangePassword ||
+      record.sessionVersion !== socket.data.sessionVersion
+    ) {
       socket.disconnect(true);
       return null;
     }
-    return user;
+    return {
+      id: record.id,
+      username: record.username,
+      email: record.email,
+      fullName: record.fullName,
+      preferredName: record.preferredName,
+      role: record.role,
+      isActive: record.isActive,
+      mustChangePassword: record.mustChangePassword,
+    };
   }
 
   @SubscribeMessage('conversation.join')

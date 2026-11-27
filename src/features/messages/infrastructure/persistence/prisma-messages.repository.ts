@@ -4,6 +4,7 @@ import {
   MessageDirection,
   MessageSenderType,
   MessageType,
+  UserRole,
 } from '@prisma/client';
 import { ApplicationException } from '../../../../core/common/application.exception';
 import { PrismaService } from '../../../../core/database/prisma.service';
@@ -12,7 +13,6 @@ import {
   ReplyContext,
 } from '../../application/messages-repository.port';
 import type { SendTextMessageResult } from '../../application/messenger-client.port';
-import type { AuthenticatedUser } from '../../../../core/security/current-user.decorator';
 
 @Injectable()
 export class PrismaMessagesRepository implements MessagesRepository {
@@ -26,7 +26,7 @@ export class PrismaMessagesRepository implements MessagesRepository {
     },
     send: (
       context: ReplyContext,
-      actor: AuthenticatedUser,
+      actor: { id: string; role: UserRole },
     ) => Promise<SendTextMessageResult>,
   ) {
     return this.prisma.$transaction(
@@ -58,8 +58,6 @@ export class PrismaMessagesRepository implements MessagesRepository {
           where: { id: input.senderId },
           select: {
             id: true,
-            email: true,
-            fullName: true,
             role: true,
             isActive: true,
           },

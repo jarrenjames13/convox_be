@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -31,7 +32,10 @@ import {
   SetPresenceDto,
   UpdateAgentDto,
 } from './dto/agents.dto';
-import { AgentSummaryResponseDto } from './dto/agent-response.dto';
+import {
+  AgentSummaryResponseDto,
+  CreateAgentResponseDto,
+} from './dto/agent-response.dto';
 
 @ApiTags('agents')
 @ApiBearerAuth()
@@ -52,10 +56,11 @@ export class AgentsController {
   }
 
   @Post()
+  @Header('Cache-Control', 'no-store')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permission.AgentsManage)
   @ApiOperation({ summary: 'Create an agent account' })
-  @ApiResponse({ status: 201, type: AgentSummaryResponseDto })
+  @ApiResponse({ status: 201, type: CreateAgentResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
   @ApiResponse({ status: 403, type: ApiErrorResponseDto })

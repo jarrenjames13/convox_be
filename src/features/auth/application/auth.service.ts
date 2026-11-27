@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  ConflictException,
   HttpStatus,
   Inject,
   Injectable,
@@ -12,6 +14,7 @@ import { AUTH_REPOSITORY } from './auth-repository.port';
 import type {
   AuthIdentity,
   AuthRepository,
+  PublicAuthIdentity,
   RefreshTokenRecordInput,
 } from './auth-repository.port';
 import { ApplicationException } from '../../../core/common/application.exception';
@@ -26,8 +29,21 @@ export interface TokenResponse {
   refreshToken: string;
   tokenType: 'Bearer';
   expiresIn: number;
-  user: AuthIdentity;
+  user: PublicAuthIdentity;
 }
+
+export interface OnboardingInput {
+  userId: string;
+  fullName: string;
+  preferredName?: string;
+  email: string;
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+export const PASSWORD_RULE_MESSAGE =
+  'Use at least 10 characters, including an uppercase letter, a lowercase letter, a number, and a special character.';
 
 @Injectable()
 export class AuthService {
@@ -53,32 +69,22 @@ export class AuthService {
   }
 
   async login(
-    email: string,
+    identifier: string,
     password: string,
     metadata: RequestMetadata,
   ): Promise<TokenResponse> {
-    const user = await this.repository.findCredentialsByEmail(
-      email.toLowerCase(),
+    const user = await this.repository.findCredentialsByIdentifier(
+      identifier.trim(),
     );
     const passwordHash = user?.passwordHash ?? (await this.dummyPasswordHash);
     const validPassword = await argon2
       .verify(passwordHash, password)
       .catch(() => false);
     if (!user?.isActive || !validPassword)
-      throw new UnauthorizedException('Invalid email or password.');
+      throw new UnauthorizedException('Invalid username/email or password.');
 
     await this.repository.updateLastLogin(user.id, new Date());
-    return this.createSession(
-      {
-        id: user.id,
-        email: user.email,
-        fullName: user.fullName,
-        role: user.role,
-        isActive: user.isActive,
-      },
-      randomUUID(),
-      metadata,
-    );
+    return this.createSession(user, randomUUID(), metadata);
   }
 
   async refresh(
@@ -110,7 +116,85 @@ export class AuthService {
       refreshToken: rawNextToken,
       tokenType: 'Bearer',
       expiresIn: this.accessTokenTtlSeconds,
-      user: result.user,
+      user: toPublicIdentity(result.user),
+    };
+  }
+
+  async completeOnboarding(
+    input: OnboardingInput,
+    metadata: RequestMetadata,
+  ): Promise<TokenResponse> {
+    const current = await this.repository.findCredentialsById(input.userId);
+    if (!current?.isActive || !current.mustChangePassword)
+      throw new ConflictException('Account onboarding is already complete.');
+
+    const currentPasswordValid = await argon2
+      .verify(current.passwordHash, input.currentPassword)
+      .catch(() => false);
+    if (!currentPasswordValid)
+      throw new UnauthorizedException('Current password is incorrect.');
+    if (input.newPassword !== input.confirmPassword)
+      throw new BadRequestException(
+        'New password confirmation does not match.',
+      );
+    if (input.newPassword === input.currentPassword)
+      throw new BadRequestException(
+        'New password must differ from current password.',
+      );
+    if (!input.fullName.trim())
+      throw new BadRequestException('Full name is required.');
+    if (!isPasswordCompliant(input.newPassword))
+      throw new BadRequestException(PASSWORD_RULE_MESSAGE);
+
+    const completedAt = new Date();
+    const rawRefreshToken = this.newOpaqueToken();
+    const nextIdentity: AuthIdentity = {
+      id: current.id,
+      username: current.username,
+      email: input.email.trim().toLowerCase(),
+      fullName: input.fullName.trim(),
+      preferredName: input.preferredName?.trim() || null,
+      role: current.role,
+      isActive: current.isActive,
+      mustChangePassword: false,
+      sessionVersion: current.sessionVersion + 1,
+    };
+    const accessToken = await this.signAccessToken(nextIdentity);
+    let completed: AuthIdentity | null;
+    try {
+      completed = await this.repository.completeOnboarding({
+        userId: current.id,
+        expectedPasswordHash: current.passwordHash,
+        fullName: nextIdentity.fullName ?? '',
+        preferredName: nextIdentity.preferredName,
+        email: nextIdentity.email ?? '',
+        passwordHash: await argon2.hash(input.newPassword),
+        completedAt,
+        refreshToken: this.makeRefreshRecord(
+          current.id,
+          rawRefreshToken,
+          randomUUID(),
+          metadata,
+        ),
+      });
+    } catch (error) {
+      if (isUniqueConstraintError(error))
+        throw new ConflictException(
+          'An account with this email already exists.',
+        );
+      throw error;
+    }
+    if (!completed)
+      throw new ConflictException(
+        'This onboarding session is no longer current.',
+      );
+
+    return {
+      accessToken,
+      refreshToken: rawRefreshToken,
+      tokenType: 'Bearer',
+      expiresIn: this.accessTokenTtlSeconds,
+      user: toPublicIdentity(completed),
     };
   }
 
@@ -135,12 +219,12 @@ export class AuthService {
       refreshToken,
       tokenType: 'Bearer',
       expiresIn: this.accessTokenTtlSeconds,
-      user,
+      user: toPublicIdentity(user),
     };
   }
 
   private signAccessToken(user: AuthIdentity): Promise<string> {
-    return this.jwt.signAsync({ sub: user.id });
+    return this.jwt.signAsync({ sub: user.id, sv: user.sessionVersion });
   }
 
   private newOpaqueToken(): string {
@@ -177,4 +261,37 @@ export class AuthService {
       ipAddress: metadata.ipAddress?.slice(0, 64),
     };
   }
+}
+
+function isPasswordCompliant(password: string): boolean {
+  return (
+    password.length >= 10 &&
+    password.length <= 128 &&
+    /[A-Z]/.test(password) &&
+    /[a-z]/.test(password) &&
+    /[0-9]/.test(password) &&
+    /[^A-Za-z0-9]/.test(password)
+  );
+}
+
+function toPublicIdentity(user: AuthIdentity): PublicAuthIdentity {
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    fullName: user.fullName,
+    preferredName: user.preferredName,
+    role: user.role,
+    isActive: user.isActive,
+    mustChangePassword: user.mustChangePassword,
+  };
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'P2002'
+  );
 }

@@ -5,17 +5,30 @@ export class AuthIdentityResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ format: 'email', example: 'agent@example.com' })
-  email!: string;
+  @ApiProperty({ example: 'jane.agent' })
+  username!: string;
 
-  @ApiProperty({ example: 'Alex Agent' })
-  fullName!: string;
+  @ApiProperty({
+    format: 'email',
+    example: 'agent@example.com',
+    nullable: true,
+  })
+  email!: string | null;
+
+  @ApiProperty({ example: 'Alex Agent', nullable: true })
+  fullName!: string | null;
+
+  @ApiProperty({ example: 'Alex', nullable: true })
+  preferredName!: string | null;
 
   @ApiProperty({ enum: UserRole, enumName: 'UserRole' })
   role!: UserRole;
 
   @ApiProperty()
   isActive!: boolean;
+
+  @ApiProperty()
+  mustChangePassword!: boolean;
 }
 
 export class AuthTokenResponseDto {

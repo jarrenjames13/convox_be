@@ -19,6 +19,7 @@ import { ConversationsModule } from './features/conversations/conversations.modu
 import { WebhooksModule } from './features/webhooks/webhooks.module';
 import { UsersModule } from './features/users/users.module';
 import { AnalyticsModule } from './features/analytics/analytics.module';
+import { BootstrapModule } from './features/bootstrap/bootstrap.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { AnalyticsModule } from './features/analytics/analytics.module';
     WebhooksModule,
     UsersModule,
     AnalyticsModule,
+    BootstrapModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

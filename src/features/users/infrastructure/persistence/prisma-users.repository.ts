@@ -4,10 +4,13 @@ import type { UsersRepository } from '../../application/users-repository.port';
 
 const profileSelect = {
   id: true,
+  username: true,
   email: true,
   fullName: true,
+  preferredName: true,
   role: true,
   isActive: true,
+  mustChangePassword: true,
 } as const;
 @Injectable()
 export class PrismaUsersRepository implements UsersRepository {
@@ -23,10 +26,13 @@ export class PrismaUsersRepository implements UsersRepository {
     return this.prisma.$transaction(async (tx) => {
       const admin = await tx.user.create({
         data: {
-          email: input.email,
-          fullName: input.fullName,
+          username: input.username,
+          email: null,
+          fullName: null,
+          preferredName: null,
           passwordHash: input.passwordHash,
           role: 'ADMIN',
+          mustChangePassword: true,
         },
         select: profileSelect,
       });

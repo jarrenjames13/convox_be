@@ -1,16 +1,22 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
 import { PrismaService } from '../database/prisma.service';
-import { AuthenticatedUser } from './current-user.decorator';
+import {
+  AuthenticatedUser,
+  ALLOW_PENDING_ONBOARDING,
+} from './current-user.decorator';
 
 interface AccessTokenPayload {
   sub: string;
+  sv: number;
 }
 
 type AuthenticatedRequest = Request & { user?: AuthenticatedUser };
@@ -20,6 +26,7 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly prisma: PrismaService,
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -36,21 +43,46 @@ export class JwtAuthGuard implements CanActivate {
     } catch {
       throw new UnauthorizedException();
     }
-    if (typeof payload?.sub !== 'string') throw new UnauthorizedException();
+    if (
+      typeof payload?.sub !== 'string' ||
+      typeof payload.sv !== 'number' ||
+      !Number.isSafeInteger(payload.sv)
+    )
+      throw new UnauthorizedException();
 
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
       select: {
         id: true,
+        username: true,
         email: true,
         fullName: true,
+        preferredName: true,
         role: true,
         isActive: true,
+        mustChangePassword: true,
+        sessionVersion: true,
       },
     });
-    if (!user?.isActive) throw new UnauthorizedException();
+    if (!user?.isActive || user.sessionVersion !== payload.sv)
+      throw new UnauthorizedException();
+    const allowPending = this.reflector.getAllAndOverride<boolean>(
+      ALLOW_PENDING_ONBOARDING,
+      [context.getHandler(), context.getClass()],
+    );
+    if (user.mustChangePassword && !allowPending)
+      throw new ForbiddenException('Complete onboarding before using Convox.');
 
-    request.user = user;
+    request.user = {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      fullName: user.fullName,
+      preferredName: user.preferredName,
+      role: user.role,
+      isActive: user.isActive,
+      mustChangePassword: user.mustChangePassword,
+    };
     return true;
   }
 }

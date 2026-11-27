@@ -4,8 +4,7 @@ export const USERS_REPOSITORY = Symbol('USERS_REPOSITORY');
 export interface UsersRepository {
   listAdmins(): Promise<AuthenticatedUser[]>;
   createAdmin(input: {
-    email: string;
-    fullName: string;
+    username: string;
     passwordHash: string;
     actorId: string;
   }): Promise<AuthenticatedUser>;

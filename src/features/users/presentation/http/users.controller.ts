@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -12,11 +13,12 @@ import {
   ApiBearerAuth,
   ApiProperty,
   ApiPropertyOptional,
+  ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import {
   IsBoolean,
-  IsEmail,
+  Matches,
   IsOptional,
   IsString,
   MaxLength,
@@ -33,13 +35,34 @@ import { PermissionsGuard } from '../../../../core/security/permissions.guard';
 import { UsersService } from '../../application/users.service';
 
 export class CreateAdminDto {
-  @ApiProperty() @IsEmail() @MaxLength(320) email!: string;
-  @ApiProperty() @IsString() @MinLength(1) @MaxLength(160) fullName!: string;
-  @ApiProperty({ writeOnly: true, minLength: 12 })
+  @ApiProperty({ minLength: 2, maxLength: 64 })
   @IsString()
-  @MinLength(12)
-  @MaxLength(128)
-  password!: string;
+  @MinLength(2)
+  @MaxLength(64)
+  @Matches(/^[a-zA-Z0-9._-]+$/)
+  username!: string;
+}
+
+class AdminCreatedUserDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() username!: string;
+  @ApiProperty({ nullable: true }) email!: string | null;
+  @ApiProperty({ nullable: true }) fullName!: string | null;
+  @ApiProperty({ nullable: true }) preferredName!: string | null;
+  @ApiProperty({ enum: ['ADMIN'] }) role!: 'ADMIN';
+  @ApiProperty() isActive!: boolean;
+  @ApiProperty() mustChangePassword!: boolean;
+}
+
+class CreatedAdminCredentialsDto {
+  @ApiProperty() username!: string;
+  @ApiProperty() temporaryPassword!: string;
+}
+
+class CreateAdminResponseDto {
+  @ApiProperty({ type: AdminCreatedUserDto }) user!: AdminCreatedUserDto;
+  @ApiProperty({ type: CreatedAdminCredentialsDto })
+  credentials!: CreatedAdminCredentialsDto;
 }
 export class UpdateAdminDto {
   @ApiPropertyOptional()
@@ -61,10 +84,10 @@ export class UsersController {
   @Get() list() {
     return this.users.listAdmins();
   }
-  @Post() create(
-    @Body() dto: CreateAdminDto,
-    @CurrentUser() actor: AuthenticatedUser,
-  ) {
+  @Post()
+  @Header('Cache-Control', 'no-store')
+  @ApiResponse({ status: 201, type: CreateAdminResponseDto })
+  create(@Body() dto: CreateAdminDto, @CurrentUser() actor: AuthenticatedUser) {
     return this.users.createAdmin({ ...dto, actorId: actor.id });
   }
   @Patch(':id') update(

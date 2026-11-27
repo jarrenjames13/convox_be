@@ -2,11 +2,11 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PresenceStatus } from '@prisma/client';
 import {
   IsBoolean,
-  IsEmail,
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -14,22 +14,12 @@ import {
 } from 'class-validator';
 
 export class CreateAgentDto {
-  @ApiProperty({ example: 'agent@example.com' })
-  @IsEmail()
-  @MaxLength(320)
-  email!: string;
-
-  @ApiProperty({ example: 'Agent Name' })
+  @ApiProperty({ example: 'jane.agent', minLength: 2, maxLength: 64 })
   @IsString()
-  @MinLength(1)
-  @MaxLength(160)
-  fullName!: string;
-
-  @ApiProperty({ writeOnly: true, minLength: 12 })
-  @IsString()
-  @MinLength(12)
-  @MaxLength(128)
-  password!: string;
+  @MinLength(2)
+  @MaxLength(64)
+  @Matches(/^[a-zA-Z0-9._-]+$/)
+  username!: string;
 
   @ApiPropertyOptional({ type: Number, default: 10, minimum: 1, maximum: 500 })
   @IsOptional()

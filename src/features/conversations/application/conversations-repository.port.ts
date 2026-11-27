@@ -36,7 +36,7 @@ export interface ConversationView {
     profilePictureUrl: string | null;
   };
   page: { id: string; name: string };
-  assignedAgent: { id: string; fullName: string; role: UserRole } | null;
+  assignedAgent: { id: string; fullName: string | null; role: UserRole } | null;
   messages?: Array<{
     id: string;
     direction: string;

@@ -37,6 +37,7 @@ describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
       createAgent(prisma, `b-${suffix}@example.test`, 'Agent B'),
       prisma.user.create({
         data: {
+          username: `admin-${suffix}`,
           email: `admin-${suffix}@example.test`,
           passwordHash: 'test-only',
           fullName: 'Integration Admin',
@@ -431,6 +432,7 @@ async function createAgent(
 ) {
   return prisma.user.create({
     data: {
+      username: email.split('@')[0],
       email,
       passwordHash: 'test-only',
       fullName,

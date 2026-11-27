@@ -99,7 +99,7 @@
             }
           }
         },
-        "summary": "Authenticate with email and password",
+        "summary": "Authenticate with username or email and password",
         "tags": [
           "auth"
         ]
@@ -239,6 +239,153 @@
         ]
       }
     },
+    "/api/v1/auth/onboarding": {
+      "patch": {
+        "operationId": "AuthController_completeOnboarding",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthTokenResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Complete required first-login onboarding",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/seed/status": {
+      "get": {
+        "operationId": "BootstrapController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "open": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Check whether first-launch setup is available",
+        "tags": [
+          "seed"
+        ]
+      }
+    },
+    "/api/v1/seed/super-admin": {
+      "post": {
+        "operationId": "BootstrapController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSuperAdminDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "username": "jane.admin",
+                    "role": "SUPER_ADMIN",
+                    "temporaryPassword": "9XKb7abM2pYq4eG6"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create the first Super Admin with one-time credentials",
+        "tags": [
+          "seed"
+        ]
+      }
+    },
     "/api/v1/agents": {
       "get": {
         "operationId": "AgentsController_list",
@@ -307,7 +454,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentSummaryResponseDto"
+                  "$ref": "#/components/schemas/CreateAgentResponseDto"
                 }
               }
             }
@@ -1537,7 +1684,14 @@
         },
         "responses": {
           "201": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateAdminResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1700,6 +1854,11 @@
       "LoginDto": {
         "type": "object",
         "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "Username or email address.",
+            "example": "jane.agent"
+          },
           "email": {
             "type": "string",
             "example": "agent@example.com"
@@ -1711,7 +1870,7 @@
           }
         },
         "required": [
-          "email",
+          "identifier",
           "password"
         ]
       },
@@ -1730,14 +1889,25 @@
             "type": "string",
             "format": "uuid"
           },
-          "email": {
+          "username": {
             "type": "string",
+            "example": "jane.agent"
+          },
+          "email": {
+            "type": "object",
             "format": "email",
-            "example": "agent@example.com"
+            "example": "agent@example.com",
+            "nullable": true
           },
           "fullName": {
-            "type": "string",
-            "example": "Alex Agent"
+            "type": "object",
+            "example": "Alex Agent",
+            "nullable": true
+          },
+          "preferredName": {
+            "type": "object",
+            "example": "Alex",
+            "nullable": true
           },
           "role": {
             "allOf": [
@@ -1748,14 +1918,20 @@
           },
           "isActive": {
             "type": "boolean"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
           }
         },
         "required": [
           "id",
+          "username",
           "email",
           "fullName",
+          "preferredName",
           "role",
-          "isActive"
+          "isActive",
+          "mustChangePassword"
         ]
       },
       "AuthTokenResponseDto": {
@@ -1883,6 +2059,72 @@
           "user"
         ]
       },
+      "OnboardingDto": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "example": "Alex Agent",
+            "maxLength": 160
+          },
+          "preferredName": {
+            "type": "string",
+            "example": "Alex",
+            "maxLength": 160
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "example": "agent@example.com"
+          },
+          "currentPassword": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "newPassword": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 10,
+            "maxLength": 128
+          },
+          "confirmPassword": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 10,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "fullName",
+          "email",
+          "currentPassword",
+          "newPassword",
+          "confirmPassword"
+        ]
+      },
+      "CreateSuperAdminDto": {
+        "type": "object",
+        "properties": {
+          "setupToken": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "username": {
+            "type": "string",
+            "example": "jane.admin",
+            "minLength": 2,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "setupToken",
+          "username"
+        ]
+      },
       "PresenceStatus": {
         "type": "string",
         "enum": [
@@ -1899,12 +2141,21 @@
             "type": "string",
             "format": "uuid"
           },
+          "username": {
+            "type": "string"
+          },
           "email": {
-            "type": "string",
-            "format": "email"
+            "type": "object",
+            "format": "email",
+            "nullable": true
           },
           "fullName": {
-            "type": "string"
+            "type": "object",
+            "nullable": true
+          },
+          "preferredName": {
+            "type": "object",
+            "nullable": true
           },
           "role": {
             "allOf": [
@@ -1915,14 +2166,20 @@
           },
           "isActive": {
             "type": "boolean"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
           }
         },
         "required": [
           "id",
+          "username",
           "email",
           "fullName",
+          "preferredName",
           "role",
-          "isActive"
+          "isActive",
+          "mustChangePassword"
         ]
       },
       "AgentSummaryResponseDto": {
@@ -1978,18 +2235,11 @@
       "CreateAgentDto": {
         "type": "object",
         "properties": {
-          "email": {
+          "username": {
             "type": "string",
-            "example": "agent@example.com"
-          },
-          "fullName": {
-            "type": "string",
-            "example": "Agent Name"
-          },
-          "password": {
-            "type": "string",
-            "writeOnly": true,
-            "minLength": 12
+            "example": "jane.agent",
+            "minLength": 2,
+            "maxLength": 64
           },
           "maxActiveConversations": {
             "type": "number",
@@ -1999,9 +2249,37 @@
           }
         },
         "required": [
-          "email",
-          "fullName",
-          "password"
+          "username"
+        ]
+      },
+      "CreateAgentCredentialsDto": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "temporaryPassword": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "temporaryPassword"
+        ]
+      },
+      "CreateAgentResponseDto": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentSummaryResponseDto"
+          },
+          "credentials": {
+            "$ref": "#/components/schemas/CreateAgentCredentialsDto"
+          }
+        },
+        "required": [
+          "agent",
+          "credentials"
         ]
       },
       "SetPresenceDto": {
@@ -2310,7 +2588,8 @@
             "format": "uuid"
           },
           "fullName": {
-            "type": "string"
+            "type": "object",
+            "nullable": true
           },
           "role": {
             "allOf": [
@@ -2752,7 +3031,8 @@
             "format": "uuid"
           },
           "fullName": {
-            "type": "string"
+            "type": "object",
+            "nullable": true
           }
         },
         "required": [
@@ -2950,22 +3230,90 @@
       "CreateAdminDto": {
         "type": "object",
         "properties": {
-          "email": {
-            "type": "string"
-          },
-          "fullName": {
-            "type": "string"
-          },
-          "password": {
+          "username": {
             "type": "string",
-            "writeOnly": true,
-            "minLength": 12
+            "minLength": 2,
+            "maxLength": 64
           }
         },
         "required": [
+          "username"
+        ]
+      },
+      "AdminCreatedUserDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "email": {
+            "type": "object",
+            "nullable": true
+          },
+          "fullName": {
+            "type": "object",
+            "nullable": true
+          },
+          "preferredName": {
+            "type": "object",
+            "nullable": true
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "username",
           "email",
           "fullName",
-          "password"
+          "preferredName",
+          "role",
+          "isActive",
+          "mustChangePassword"
+        ]
+      },
+      "CreatedAdminCredentialsDto": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "temporaryPassword": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "temporaryPassword"
+        ]
+      },
+      "CreateAdminResponseDto": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/AdminCreatedUserDto"
+          },
+          "credentials": {
+            "$ref": "#/components/schemas/CreatedAdminCredentialsDto"
+          }
+        },
+        "required": [
+          "user",
+          "credentials"
         ]
       },
       "UpdateAdminDto": {
