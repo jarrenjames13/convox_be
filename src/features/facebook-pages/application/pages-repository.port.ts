@@ -19,6 +19,7 @@ export interface PageConfiguration {
   name: string;
   category: string | null;
   isActive: boolean;
+  humanAgentEnabled: boolean;
   conversationStartDate: Date | null;
   timeZone: string;
   cutoffAt: Date | null;
@@ -57,6 +58,7 @@ export interface PagesRepository {
     metaPageId: string;
     name: string;
     category?: string | null;
+    humanAgentEnabled?: boolean;
     conversationStartDate: Date;
     timeZone: string;
     cutoffAt: Date;
@@ -69,6 +71,7 @@ export interface PagesRepository {
     id: string;
     name?: string;
     category?: string | null;
+    humanAgentEnabled?: boolean;
     conversationStartDate?: Date;
     timeZone?: string;
     cutoffAt?: Date;

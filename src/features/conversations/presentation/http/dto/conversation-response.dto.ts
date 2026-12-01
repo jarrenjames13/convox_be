@@ -297,6 +297,9 @@ export class ReplyEligibilityResponseDto {
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   expiresAt!: Date | null;
+
+  @ApiProperty()
+  humanAgentConfirmationRequired!: boolean;
 }
 
 export class AssignmentOutcomeResponseDto {

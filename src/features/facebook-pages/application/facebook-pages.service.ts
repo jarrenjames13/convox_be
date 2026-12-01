@@ -64,6 +64,7 @@ export class FacebookPagesService implements OnModuleInit {
       metaPageId: string;
       name: string;
       category?: string | null;
+      humanAgentEnabled?: boolean;
       conversationStartDate: string;
       timeZone?: string;
       accessToken: string;
@@ -84,6 +85,7 @@ export class FacebookPagesService implements OnModuleInit {
         metaPageId,
         name,
         category: normalizeCategory(input.category),
+        humanAgentEnabled: input.humanAgentEnabled ?? false,
         conversationStartDate: date,
         timeZone,
         cutoffAt,
@@ -110,6 +112,7 @@ export class FacebookPagesService implements OnModuleInit {
       pageId: string;
       name?: string;
       category?: string | null;
+      humanAgentEnabled?: boolean;
       conversationStartDate?: string;
       timeZone?: string;
       accessToken?: string;
@@ -140,6 +143,9 @@ export class FacebookPagesService implements OnModuleInit {
       ...(input.name !== undefined ? { name: input.name.trim() } : {}),
       ...(input.category !== undefined
         ? { category: normalizeCategory(input.category) }
+        : {}),
+      ...(input.humanAgentEnabled !== undefined
+        ? { humanAgentEnabled: input.humanAgentEnabled }
         : {}),
       ...(start
         ? { conversationStartDate: start.date, cutoffAt: start.cutoffAt }

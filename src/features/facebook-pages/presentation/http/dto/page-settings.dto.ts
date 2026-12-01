@@ -28,6 +28,15 @@ export class CreateFacebookPageDto {
   @MaxLength(160)
   category?: string | null;
 
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Enable only after the Meta app has Human Agent permission; allows qualifying manual support replies between 24 hours and seven days.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  humanAgentEnabled?: boolean;
+
   @ApiProperty({
     format: 'date',
     example: '2026-01-01',
@@ -64,6 +73,14 @@ export class UpdateFacebookPageDto {
   @IsString()
   @MaxLength(160)
   category?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Enable only after the Meta app has Human Agent permission; allows qualifying manual support replies between 24 hours and seven days.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  humanAgentEnabled?: boolean;
 
   @ApiPropertyOptional({
     format: 'date',
@@ -120,6 +137,9 @@ export class PageConfigurationResponseDto {
 
   @ApiProperty()
   isActive!: boolean;
+
+  @ApiProperty()
+  humanAgentEnabled!: boolean;
 
   @ApiProperty({ type: String, format: 'date', nullable: true })
   conversationStartDate!: string | null;

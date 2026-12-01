@@ -31,7 +31,8 @@ export class MetaMessengerClient implements MessengerClient {
         `https://graph.facebook.com/${credentials.graphApiVersion}/${credentials.metaPageId}/messages`,
         {
           recipient: { id: input.recipientPsid },
-          messaging_type: 'RESPONSE',
+          messaging_type: input.messageTag ? 'MESSAGE_TAG' : 'RESPONSE',
+          ...(input.messageTag ? { tag: input.messageTag } : {}),
           message: { text: input.text },
         },
         { params: { access_token: credentials.accessToken }, timeout: 10_000 },
@@ -104,7 +105,8 @@ export class MetaMessengerClient implements MessengerClient {
         `https://graph.facebook.com/${credentials.graphApiVersion}/${credentials.metaPageId}/messages`,
         {
           recipient: { id: input.recipientPsid },
-          messaging_type: 'RESPONSE',
+          messaging_type: input.messageTag ? 'MESSAGE_TAG' : 'RESPONSE',
+          ...(input.messageTag ? { tag: input.messageTag } : {}),
           message: {
             attachment: {
               type: input.type,

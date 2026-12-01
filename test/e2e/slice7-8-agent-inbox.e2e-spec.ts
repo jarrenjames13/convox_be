@@ -879,6 +879,175 @@ describe('Slice 7/8 Agent inbox acceptance (E2E)', () => {
       .expect(404);
   });
 
+  it('requires Human Agent confirmation after 24 hours and blocks replies after seven days', async () => {
+    const page = await createActivePage('Human Agent Reply Page', true);
+    const agent = await createAgent('Human Agent Reply Owner', 5);
+    await addPageMember(page.id, agent, 5);
+    await setPresence(agent, 'ONLINE', true);
+
+    const inbound = makeInbound(
+      page.metaPageId,
+      `human-agent-${suffix}`,
+      Date.now() - 26 * 60 * 60 * 1000,
+    );
+    await sendInbound(inbound);
+    const conversation = await waitForConversation(page.id, inbound.senderPsid);
+    expect(conversation.assignedAgentId).toBe(agent.id);
+
+    const config = app.get(ConfigService);
+    const permissionWasVerified =
+      config.get<boolean>('META_HUMAN_AGENT_PERMISSION_VERIFIED') ?? false;
+    config.set('META_HUMAN_AGENT_PERMISSION_VERIFIED', false);
+    try {
+      const permissionNotVerified = body<{
+        allowed: boolean;
+        reason: string | null;
+        humanAgentConfirmationRequired: boolean;
+      }>(
+        await appRequest()
+          .get(`/api/v1/conversations/${conversation.id}/reply-eligibility`)
+          .set(bearer(agent.accessToken))
+          .expect(200),
+      );
+      expect(permissionNotVerified.allowed).toBe(false);
+      expect(permissionNotVerified.reason).toContain('24-hour Messenger');
+      expect(permissionNotVerified.humanAgentConfirmationRequired).toBe(false);
+    } finally {
+      config.set('META_HUMAN_AGENT_PERMISSION_VERIFIED', permissionWasVerified);
+    }
+
+    const eligibility = body<{
+      allowed: boolean;
+      reason: string | null;
+      expiresAt: string | null;
+      humanAgentConfirmationRequired: boolean;
+    }>(
+      await appRequest()
+        .get(`/api/v1/conversations/${conversation.id}/reply-eligibility`)
+        .set(bearer(agent.accessToken))
+        .expect(200),
+    );
+    expect(eligibility).toMatchObject({
+      allowed: true,
+      reason: null,
+      humanAgentConfirmationRequired: true,
+    });
+    expect(Date.parse(eligibility.expiresAt ?? '')).toBeGreaterThan(Date.now());
+    expect(Date.parse(eligibility.expiresAt ?? '')).toBeLessThan(
+      Date.now() + 6 * 24 * 60 * 60 * 1000,
+    );
+
+    fakeMessenger.sendTextMessage.mockClear();
+    const rejectedRequestId = randomUUID();
+    const missingConfirmation = await appRequest()
+      .post(`/api/v1/conversations/${conversation.id}/messages`)
+      .set(bearer(agent.accessToken))
+      .send({
+        text: 'Manual support reply without confirmation',
+        requestId: rejectedRequestId,
+      })
+      .expect(409);
+    expect(
+      body<{ error: { code: string } }>(missingConfirmation).error.code,
+    ).toBe('HUMAN_AGENT_CONFIRMATION_REQUIRED');
+    expect(fakeMessenger.sendTextMessage.mock.calls).toHaveLength(0);
+    await appRequest()
+      .get(
+        `/api/v1/conversations/${conversation.id}/message-attempts/${rejectedRequestId}`,
+      )
+      .set(bearer(agent.accessToken))
+      .expect(404);
+
+    const requestId = randomUUID();
+    await appRequest()
+      .post(`/api/v1/conversations/${conversation.id}/messages`)
+      .set(bearer(agent.accessToken))
+      .send({
+        text: 'Confirmed manual, non-promotional support reply',
+        requestId,
+        humanAgentConfirmed: true,
+      })
+      .expect(202);
+    const sent = await waitForAttemptStatus(
+      conversation.id,
+      agent.accessToken,
+      requestId,
+      'SENT',
+    );
+    expect(sent.message).toMatchObject({
+      content: 'Confirmed manual, non-promotional support reply',
+      direction: 'OUTBOUND',
+      senderType: 'AGENT',
+    });
+    expect(fakeMessenger.sendTextMessage.mock.calls).toHaveLength(1);
+    expect(fakeMessenger.sendTextMessage.mock.calls[0]?.[0]).toEqual({
+      metaPageId: page.metaPageId,
+      recipientPsid: inbound.senderPsid,
+      text: 'Confirmed manual, non-promotional support reply',
+      messageTag: 'HUMAN_AGENT',
+    });
+    expect(
+      await prisma.message.count({
+        where: { conversationId: conversation.id, direction: 'OUTBOUND' },
+      }),
+    ).toBe(1);
+    const storedAttempt = await prisma.messageSendAttempt.findUniqueOrThrow({
+      where: {
+        conversationId_actorId_requestId: {
+          conversationId: conversation.id,
+          actorId: agent.id,
+          requestId,
+        },
+      },
+      select: { humanAgentConfirmed: true },
+    });
+    expect(storedAttempt.humanAgentConfirmed).toBe(true);
+
+    const expiredInbound = makeInbound(
+      page.metaPageId,
+      `human-agent-expired-${suffix}`,
+      Date.now() - 8 * 24 * 60 * 60 * 1000,
+    );
+    await sendInbound(expiredInbound);
+    const expiredConversation = await waitForConversation(
+      page.id,
+      expiredInbound.senderPsid,
+    );
+    expect(expiredConversation.assignedAgentId).toBe(agent.id);
+    const expiredEligibility = body<{
+      allowed: boolean;
+      reason: string | null;
+      humanAgentConfirmationRequired: boolean;
+    }>(
+      await appRequest()
+        .get(
+          `/api/v1/conversations/${expiredConversation.id}/reply-eligibility`,
+        )
+        .set(bearer(agent.accessToken))
+        .expect(200),
+    );
+    expect(expiredEligibility.allowed).toBe(false);
+    expect(expiredEligibility.reason).toContain(
+      '7-day Human Agent reply window',
+    );
+    expect(expiredEligibility.humanAgentConfirmationRequired).toBe(false);
+
+    const expiredRequestId = randomUUID();
+    const expiredSend = await appRequest()
+      .post(`/api/v1/conversations/${expiredConversation.id}/messages`)
+      .set(bearer(agent.accessToken))
+      .send({
+        text: 'This reply is outside the Human Agent window',
+        requestId: expiredRequestId,
+        humanAgentConfirmed: true,
+      })
+      .expect(409);
+    expect(body<{ error: { code: string } }>(expiredSend).error.code).toBe(
+      'MESSAGING_WINDOW_EXPIRED',
+    );
+    expect(fakeMessenger.sendTextMessage.mock.calls).toHaveLength(1);
+  });
+
   it('fails an accepted pending reply if the Messenger window expires before dispatch', async () => {
     const page = await createActivePage('Reply Race Page');
     const agent = sharedExpiredWindowAgent;
@@ -1202,7 +1371,7 @@ describe('Slice 7/8 Agent inbox acceptance (E2E)', () => {
     };
   }
 
-  async function createActivePage(name: string) {
+  async function createActivePage(name: string, humanAgentEnabled = false) {
     const metaPageId = `s7-8-${suffix}-${randomUUID().slice(0, 8)}`;
     pageMetaIds.push(metaPageId);
     return prisma.facebookPage.create({
@@ -1210,6 +1379,7 @@ describe('Slice 7/8 Agent inbox acceptance (E2E)', () => {
         metaPageId,
         name,
         isActive: true,
+        humanAgentEnabled,
         conversationStartDate: new Date(Date.UTC(2020, 0, 1)),
         timeZone: 'UTC',
         cutoffAt: new Date(Date.UTC(2020, 0, 1)),

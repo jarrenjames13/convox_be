@@ -23,6 +23,7 @@ const pageConfigurationSelection = {
   name: true,
   category: true,
   isActive: true,
+  humanAgentEnabled: true,
   conversationStartDate: true,
   timeZone: true,
   cutoffAt: true,
@@ -73,6 +74,7 @@ export class PrismaPagesRepository implements PagesRepository {
     metaPageId: string;
     name: string;
     category?: string | null;
+    humanAgentEnabled?: boolean;
     conversationStartDate: Date;
     timeZone: string;
     cutoffAt: Date;
@@ -89,6 +91,7 @@ export class PrismaPagesRepository implements PagesRepository {
           name: input.name,
           category: input.category,
           isActive: false,
+          humanAgentEnabled: input.humanAgentEnabled ?? false,
           credentialRef: input.credential.secretRef,
           conversationStartDate: input.conversationStartDate,
           timeZone: input.timeZone,
@@ -108,6 +111,7 @@ export class PrismaPagesRepository implements PagesRepository {
           metadata: {
             metaPageId: page.metaPageId,
             timeZone: page.timeZone,
+            humanAgentEnabled: page.humanAgentEnabled,
             conversationStartDate: input.conversationStartDate
               .toISOString()
               .slice(0, 10),
@@ -123,6 +127,7 @@ export class PrismaPagesRepository implements PagesRepository {
     id: string;
     name?: string;
     category?: string | null;
+    humanAgentEnabled?: boolean;
     conversationStartDate?: Date;
     timeZone?: string;
     cutoffAt?: Date;
@@ -193,6 +198,9 @@ export class PrismaPagesRepository implements PagesRepository {
         data: {
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.category !== undefined ? { category: input.category } : {}),
+          ...(input.humanAgentEnabled !== undefined
+            ? { humanAgentEnabled: input.humanAgentEnabled }
+            : {}),
           ...(input.conversationStartDate !== undefined
             ? { conversationStartDate: input.conversationStartDate }
             : {}),
@@ -228,6 +236,7 @@ export class PrismaPagesRepository implements PagesRepository {
       const changedFields = [
         ...(input.name !== undefined ? ['name'] : []),
         ...(input.category !== undefined ? ['category'] : []),
+        ...(input.humanAgentEnabled !== undefined ? ['humanAgentEnabled'] : []),
         ...(input.conversationStartDate !== undefined
           ? ['conversationStartDate']
           : []),
@@ -244,6 +253,7 @@ export class PrismaPagesRepository implements PagesRepository {
           userAgent: input.userAgent,
           metadata: {
             changedFields,
+            humanAgentEnabled: page.humanAgentEnabled,
             credentialRotated: Boolean(input.credential),
             cutoffMovedBackwards: movesCutoffBackwards,
             backfillPending: page.backfillPending,

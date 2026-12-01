@@ -256,6 +256,7 @@ model FacebookPage {
   name                  String                      @db.VarChar(200)
   category              String?                     @db.VarChar(160)
   isActive              Boolean                     @default(true) @map("is_active")
+  humanAgentEnabled     Boolean                     @default(false) @map("human_agent_enabled")
   credentialRef         String?                     @unique @map("credential_ref") @db.VarChar(128)
   conversationStartDate DateTime?                   @map("conversation_start_date") @db.Date
   timeZone              String                      @default("Asia/Manila") @map("time_zone") @db.VarChar(64)
@@ -541,30 +542,31 @@ model AgentInboxPreference {
 }
 
 model MessageSendAttempt {
-  id               String                   @id @default(uuid()) @db.Uuid
-  conversationId   String                   @map("conversation_id") @db.Uuid
-  actorId          String                   @map("actor_id") @db.Uuid
-  requestId        String                   @map("request_id") @db.Uuid
-  content          String                   @db.Text
-  mediaBytes       Bytes?                   @map("media_bytes") @db.ByteA
-  mediaFileName    String?                  @map("media_file_name") @db.VarChar(255)
-  mediaMimeType    String?                  @map("media_mime_type") @db.VarChar(120)
-  mediaType        String?                  @map("media_type") @db.VarChar(16)
-  mediaSizeBytes   Int?                     @map("media_size_bytes")
-  mediaSha256      String?                  @map("media_sha256") @db.VarChar(64)
-  metaAttachmentId String?                  @map("meta_attachment_id") @db.VarChar(200)
-  status           MessageSendAttemptStatus @default(PENDING)
-  attempts         Int                      @default(0)
-  leaseVersion     Int                      @default(0) @map("lease_version")
-  errorCode        String?                  @map("error_code") @db.VarChar(120)
-  metaMessageId    String?                  @unique @map("meta_message_id") @db.VarChar(200)
-  messageId        String?                  @unique @map("message_id") @db.Uuid
-  sentAt           DateTime?                @map("sent_at") @db.Timestamptz(6)
-  createdAt        DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
-  conversation     Conversation             @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  actor            User                     @relation("MessageSendAttemptActor", fields: [actorId], references: [id], onDelete: Restrict)
-  message          Message?                 @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  id                  String                   @id @default(uuid()) @db.Uuid
+  conversationId      String                   @map("conversation_id") @db.Uuid
+  actorId             String                   @map("actor_id") @db.Uuid
+  requestId           String                   @map("request_id") @db.Uuid
+  content             String                   @db.Text
+  humanAgentConfirmed Boolean                  @default(false) @map("human_agent_confirmed")
+  mediaBytes          Bytes?                   @map("media_bytes") @db.ByteA
+  mediaFileName       String?                  @map("media_file_name") @db.VarChar(255)
+  mediaMimeType       String?                  @map("media_mime_type") @db.VarChar(120)
+  mediaType           String?                  @map("media_type") @db.VarChar(16)
+  mediaSizeBytes      Int?                     @map("media_size_bytes")
+  mediaSha256         String?                  @map("media_sha256") @db.VarChar(64)
+  metaAttachmentId    String?                  @map("meta_attachment_id") @db.VarChar(200)
+  status              MessageSendAttemptStatus @default(PENDING)
+  attempts            Int                      @default(0)
+  leaseVersion        Int                      @default(0) @map("lease_version")
+  errorCode           String?                  @map("error_code") @db.VarChar(120)
+  metaMessageId       String?                  @unique @map("meta_message_id") @db.VarChar(200)
+  messageId           String?                  @unique @map("message_id") @db.Uuid
+  sentAt              DateTime?                @map("sent_at") @db.Timestamptz(6)
+  createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  conversation        Conversation             @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  actor               User                     @relation("MessageSendAttemptActor", fields: [actorId], references: [id], onDelete: Restrict)
+  message             Message?                 @relation(fields: [messageId], references: [id], onDelete: SetNull)
 
   @@unique([conversationId, actorId, requestId])
   @@index([status, createdAt])

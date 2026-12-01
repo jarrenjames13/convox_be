@@ -115,6 +115,7 @@ export class ConversationsController {
       conversationId: id,
       text: dto.text,
       requestId: dto.requestId,
+      humanAgentConfirmed: dto.humanAgentConfirmed,
       actor: user,
     });
   }
@@ -126,8 +127,8 @@ export class ConversationsController {
       limits: {
         fileSize: MAX_MEDIA_ATTACHMENT_BYTES,
         files: 1,
-        fields: 2,
-        parts: 3,
+        fields: 3,
+        parts: 4,
         fieldSize: 2048,
         headerPairs: 100,
       },
@@ -142,6 +143,7 @@ export class ConversationsController {
       properties: {
         requestId: { type: 'string', format: 'uuid' },
         text: { type: 'string', maxLength: 2000 },
+        humanAgentConfirmed: { type: 'string', enum: ['true'] },
         file: { type: 'string', format: 'binary' },
       },
     },
@@ -164,6 +166,7 @@ export class ConversationsController {
       requestId: dto.requestId,
       text: dto.text ?? '',
       file,
+      humanAgentConfirmed: dto.humanAgentConfirmed,
       actor: user,
     });
   }

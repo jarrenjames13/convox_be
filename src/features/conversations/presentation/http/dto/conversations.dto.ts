@@ -120,6 +120,14 @@ export class SendMessageDto {
   @IsUUID()
   requestId!: string;
 
+  @ApiPropertyOptional({
+    description:
+      'Explicit confirmation for a manual, non-promotional Human Agent support reply outside the standard window.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  humanAgentConfirmed?: boolean;
+
   @ApiProperty({ example: 'Hello, how can I help you?', maxLength: 2000 })
   @Transform((params: { value: unknown }) =>
     typeof params.value === 'string' ? params.value.trim() : params.value,
@@ -134,6 +142,17 @@ export class SendMediaMessageDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   requestId!: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Explicit confirmation for a manual, non-promotional Human Agent support reply outside the standard window.',
+  })
+  @IsOptional()
+  @Transform(
+    ({ value }: { value: unknown }) => value === true || value === 'true',
+  )
+  @IsBoolean()
+  humanAgentConfirmed?: boolean;
 
   @ApiPropertyOptional({ maxLength: 2000 })
   @IsOptional()

@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { HttpStatus } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
+import { ConfigService } from '@nestjs/config';
 import {
   ConversationStatus,
   MessageDirection,
@@ -38,6 +39,7 @@ import {
 } from './reply-attempt-queue';
 
 const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
+const HUMAN_AGENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const STALE_SEND_AFTER_MS = 2 * 60 * 1000;
 const OPEN_DEADLINE_STATES: ReplyDeadlineState[] = [
   ReplyDeadlineState.ACTIVE,
@@ -58,6 +60,7 @@ export interface ReplyEligibilityResult {
   allowed: boolean;
   reason: string | null;
   expiresAt: Date | null;
+  humanAgentConfirmationRequired: boolean;
 }
 
 @Injectable()
@@ -66,6 +69,7 @@ export class ReplyAttemptService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
     @InjectQueue(MESSAGE_REPLY_QUEUE) private readonly queue: Queue,
     @Inject(MESSENGER_CLIENT) private readonly messenger: MessengerClient,
     @Inject(REALTIME_PUBLISHER) private readonly realtime: RealtimePublisher,
@@ -78,7 +82,13 @@ export class ReplyAttemptService {
     const context = await this.prisma.conversation.findUnique({
       where: { id: conversationId },
       include: {
-        page: { select: { isActive: true, cutoffAt: true } },
+        page: {
+          select: {
+            isActive: true,
+            cutoffAt: true,
+            humanAgentEnabled: true,
+          },
+        },
         messages: {
           where: { direction: MessageDirection.INBOUND },
           orderBy: [{ sentAt: 'desc' }, { id: 'desc' }],
@@ -89,13 +99,19 @@ export class ReplyAttemptService {
     });
     if (!context) throw notFound();
     await this.assertCanView(conversationId, actor, context.assignedAgentId);
-    return eligibilityFromContext(context, actor, new Date());
+    return eligibilityFromContext(
+      context,
+      actor,
+      new Date(),
+      this.humanAgentPermissionVerified(),
+    );
   }
 
   async createAttempt(input: {
     conversationId: string;
     text: string;
     requestId: string;
+    humanAgentConfirmed?: boolean;
     actor: AuthenticatedUser;
   }) {
     const result = await this.prisma.$transaction(async (transaction) => {
@@ -139,9 +155,16 @@ export class ReplyAttemptService {
         context,
         input.actor,
         new Date(),
+        this.humanAgentPermissionVerified(),
       );
       if (!eligibility.allowed)
         throw eligibilityException(context, eligibility);
+      if (
+        eligibility.humanAgentConfirmationRequired &&
+        !input.humanAgentConfirmed
+      ) {
+        throw humanAgentConfirmationException();
+      }
 
       const attempt = await transaction.messageSendAttempt.create({
         data: {
@@ -149,6 +172,7 @@ export class ReplyAttemptService {
           actorId: input.actor.id,
           requestId: input.requestId,
           content: input.text,
+          humanAgentConfirmed: input.humanAgentConfirmed ?? false,
           status: MessageSendAttemptStatus.PENDING,
         },
         include: { message: true },
@@ -165,6 +189,7 @@ export class ReplyAttemptService {
     requestId: string;
     text: string;
     file: UploadedMediaFile | undefined;
+    humanAgentConfirmed?: boolean;
     actor: AuthenticatedUser;
   }) {
     if (input.text.trim()) {
@@ -230,9 +255,16 @@ export class ReplyAttemptService {
         context,
         input.actor,
         new Date(),
+        this.humanAgentPermissionVerified(),
       );
       if (!eligibility.allowed)
         throw eligibilityException(context, eligibility);
+      if (
+        eligibility.humanAgentConfirmationRequired &&
+        !input.humanAgentConfirmed
+      ) {
+        throw humanAgentConfirmationException();
+      }
 
       const attempt = await transaction.messageSendAttempt.create({
         data: {
@@ -240,6 +272,7 @@ export class ReplyAttemptService {
           actorId: input.actor.id,
           requestId: input.requestId,
           content: '',
+          humanAgentConfirmed: input.humanAgentConfirmed ?? false,
           mediaBytes,
           mediaFileName: media.fileName,
           mediaMimeType: media.mimeType,
@@ -339,10 +372,13 @@ export class ReplyAttemptService {
       });
       if (!row || row.status !== MessageSendAttemptStatus.PENDING) return null;
 
+      const dispatchAt = new Date();
+      const humanAgentPermissionVerified = this.humanAgentPermissionVerified();
       const eligibility = eligibilityFromContext(
         context,
         { id: row.actor.id, role: row.actor.role },
-        new Date(),
+        dispatchAt,
+        humanAgentPermissionVerified,
       );
       const actorCanViewAll = ROLE_PERMISSIONS[row.actor.role].has(
         Permission.ConversationsViewAll,
@@ -378,13 +414,17 @@ export class ReplyAttemptService {
         return null;
       }
 
-      if (!eligibility.allowed) {
-        const errorCode = eligibilityErrorCode(context, eligibility);
+      const blockedErrorCode = !eligibility.allowed
+        ? eligibilityErrorCode(context, eligibility)
+        : eligibility.humanAgentConfirmationRequired && !row.humanAgentConfirmed
+          ? 'HUMAN_AGENT_CONFIRMATION_REQUIRED'
+          : null;
+      if (blockedErrorCode) {
         await transaction.messageSendAttempt.update({
           where: { id: row.id },
           data: {
             status: MessageSendAttemptStatus.FAILED,
-            errorCode,
+            errorCode: blockedErrorCode,
             mediaBytes: null,
           },
         });
@@ -394,7 +434,7 @@ export class ReplyAttemptService {
             action: 'message.send_failed',
             resourceType: 'conversation',
             resourceId: row.conversationId,
-            metadata: { sendAttemptId: row.id, errorCode },
+            metadata: { sendAttemptId: row.id, errorCode: blockedErrorCode },
           },
         });
         return null;
@@ -423,6 +463,13 @@ export class ReplyAttemptService {
         metaAttachmentId: row.metaAttachmentId,
         metaPageId: context.page.metaPageId,
         recipientPsid: context.contact.metaPsid,
+        ...(context.page.humanAgentEnabled &&
+        humanAgentPermissionVerified &&
+        context.messages[0]?.sentAt &&
+        dispatchAt.getTime() - context.messages[0].sentAt.getTime() >
+          REPLY_WINDOW_MS
+          ? { messageTag: 'HUMAN_AGENT' as const }
+          : {}),
       };
     });
 
@@ -469,12 +516,14 @@ export class ReplyAttemptService {
           recipientPsid: claimed.recipientPsid,
           type,
           attachmentId,
+          ...(claimed.messageTag ? { messageTag: claimed.messageTag } : {}),
         });
       } else {
         result = await this.messenger.sendTextMessage({
           metaPageId: claimed.metaPageId,
           recipientPsid: claimed.recipientPsid,
           text: claimed.text,
+          ...(claimed.messageTag ? { messageTag: claimed.messageTag } : {}),
         });
       }
       await this.prisma.messageSendAttempt.updateMany({
@@ -736,6 +785,7 @@ export class ReplyAttemptService {
             metaPageId: true,
             isActive: true,
             cutoffAt: true,
+            humanAgentEnabled: true,
           },
         },
         contact: { select: { metaPsid: true } },
@@ -806,24 +856,45 @@ export class ReplyAttemptService {
       }
     }
   }
+
+  private humanAgentPermissionVerified(): boolean {
+    return (
+      this.config.get<boolean>('META_HUMAN_AGENT_PERMISSION_VERIFIED') === true
+    );
+  }
 }
 
 function eligibilityFromContext(
   context: {
     status: ConversationStatus;
     assignedAgentId: string | null;
-    page: { isActive: boolean; cutoffAt: Date | null };
+    page: {
+      isActive: boolean;
+      cutoffAt: Date | null;
+      humanAgentEnabled: boolean;
+    };
     messages: Array<{ sentAt: Date }>;
   },
   actor: Pick<AuthenticatedUser, 'id' | 'role'>,
   now: Date,
+  humanAgentPermissionVerified: boolean,
 ): ReplyEligibilityResult {
   const latestInbound = context.messages[0]?.sentAt ?? null;
+  const humanAgentEnabled =
+    context.page.humanAgentEnabled && humanAgentPermissionVerified;
+  const replyWindowMs = humanAgentEnabled
+    ? HUMAN_AGENT_WINDOW_MS
+    : REPLY_WINDOW_MS;
   const expiresAt = latestInbound
-    ? new Date(latestInbound.getTime() + REPLY_WINDOW_MS)
+    ? new Date(latestInbound.getTime() + replyWindowMs)
     : null;
   if (!context.page.isActive)
-    return { allowed: false, reason: 'This Page is inactive.', expiresAt };
+    return {
+      allowed: false,
+      reason: 'This Page is inactive.',
+      expiresAt,
+      humanAgentConfirmationRequired: false,
+    };
   if (
     context.page.cutoffAt &&
     latestInbound &&
@@ -833,6 +904,7 @@ function eligibilityFromContext(
       allowed: false,
       reason: 'This conversation is outside the Page history window.',
       expiresAt,
+      humanAgentConfirmationRequired: false,
     };
   }
   if (!replyConversationStatuses.has(context.status))
@@ -840,6 +912,7 @@ function eligibilityFromContext(
       allowed: false,
       reason: 'This conversation is resolved or closed.',
       expiresAt,
+      humanAgentConfirmationRequired: false,
     };
   const canViewAll = ROLE_PERMISSIONS[actor.role].has(
     Permission.ConversationsViewAll,
@@ -849,20 +922,40 @@ function eligibilityFromContext(
       allowed: false,
       reason: 'This conversation is assigned to another agent.',
       expiresAt,
+      humanAgentConfirmationRequired: false,
     };
   if (!latestInbound || !expiresAt)
     return {
       allowed: false,
       reason: 'A customer message is required before you can reply.',
       expiresAt: null,
+      humanAgentConfirmationRequired: false,
     };
   if (now.getTime() > expiresAt.getTime())
     return {
       allowed: false,
-      reason: 'The 24-hour Messenger reply window has expired.',
+      reason: humanAgentEnabled
+        ? 'The 7-day Human Agent reply window has expired.'
+        : 'The 24-hour Messenger reply window has expired.',
       expiresAt,
+      humanAgentConfirmationRequired: false,
     };
-  return { allowed: true, reason: null, expiresAt };
+  return {
+    allowed: true,
+    reason: null,
+    expiresAt,
+    humanAgentConfirmationRequired:
+      humanAgentEnabled &&
+      now.getTime() > latestInbound.getTime() + REPLY_WINDOW_MS,
+  };
+}
+
+function humanAgentConfirmationException(): ApplicationException {
+  return new ApplicationException(
+    'HUMAN_AGENT_CONFIRMATION_REQUIRED',
+    'Confirm this is a manual, non-promotional support reply to use the Human Agent window.',
+    HttpStatus.CONFLICT,
+  );
 }
 
 function eligibilityException(

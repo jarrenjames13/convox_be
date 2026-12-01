@@ -13,6 +13,7 @@ export enum ApiErrorCode {
   FacebookPageAlreadyConfigured = 'FACEBOOK_PAGE_ALREADY_CONFIGURED',
   FacebookPageConnectionCheckFailed = 'FACEBOOK_PAGE_CONNECTION_CHECK_FAILED',
   FacebookPageConfigurationNotReady = 'FACEBOOK_PAGE_CONFIGURATION_NOT_READY',
+  HumanAgentConfirmationRequired = 'HUMAN_AGENT_CONFIRMATION_REQUIRED',
   InvalidFacebookPageConfiguration = 'INVALID_FACEBOOK_PAGE_CONFIGURATION',
   FacebookSendFailed = 'FACEBOOK_SEND_FAILED',
   FacebookWebhookSignatureInvalid = 'FACEBOOK_WEBHOOK_SIGNATURE_INVALID',

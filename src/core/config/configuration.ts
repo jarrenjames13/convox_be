@@ -60,6 +60,10 @@ const environmentSchema = z.object({
     ),
   META_APP_ID: optionalSecret,
   META_APP_SECRET: optionalSecret,
+  META_HUMAN_AGENT_PERMISSION_VERIFIED: z.preprocess(
+    (value) => (value === 'true' ? true : value === 'false' ? false : value),
+    z.boolean().default(false),
+  ),
   META_FACEBOOK_LOGIN_REDIRECT_URI: z.preprocess(
     (value) => (value === '' ? undefined : value),
     z

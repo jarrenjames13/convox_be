@@ -104,6 +104,7 @@ describe('Facebook Page configuration (E2E)', () => {
       .send({ conversationStartDate: futureDate })
       .expect(400);
     expect(page.isActive).toBe(false);
+    expect(page.humanAgentEnabled).toBe(false);
     expect(page.hasCredentials).toBe(true);
     expect(page.connectionStatus).toBe('UNCHECKED');
     expect(page.conversationStartDate).toBe('2026-01-01');
@@ -112,6 +113,49 @@ describe('Facebook Page configuration (E2E)', () => {
     expect(JSON.stringify(page)).not.toContain(token);
     expect(page).not.toHaveProperty('credentialRef');
     expect(page).not.toHaveProperty('encryptedToken');
+
+    const enabledHumanAgent = await appRequest()
+      .patch(`/api/v1/pages/${page.id}`)
+      .set(bearer(superAdminToken))
+      .send({ humanAgentEnabled: true })
+      .expect(200);
+    expect(body<PageConfiguration>(enabledHumanAgent).humanAgentEnabled).toBe(
+      true,
+    );
+    const savedSettings = body<PageConfiguration[]>(
+      await appRequest()
+        .get('/api/v1/pages/config')
+        .set(bearer(superAdminToken))
+        .expect(200),
+    );
+    expect(
+      savedSettings.find((setting) => setting.id === page.id)
+        ?.humanAgentEnabled,
+    ).toBe(true);
+    const humanAgentAudit = await prisma.auditLog.findFirst({
+      where: {
+        action: 'page.updated',
+        resourceType: 'facebook_page',
+        resourceId: page.id,
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { metadata: true },
+    });
+    const auditMetadata = humanAgentAudit?.metadata;
+    if (
+      !auditMetadata ||
+      typeof auditMetadata !== 'object' ||
+      Array.isArray(auditMetadata)
+    ) {
+      throw new Error('Expected a Page update audit metadata object.');
+    }
+    const changedFields = auditMetadata.changedFields;
+    expect(auditMetadata.humanAgentEnabled).toBe(true);
+    expect(Array.isArray(changedFields)).toBe(true);
+    if (!Array.isArray(changedFields)) {
+      throw new Error('Expected changedFields to be an array.');
+    }
+    expect(changedFields).toContain('humanAgentEnabled');
 
     const storedPage = await prisma.facebookPage.findUniqueOrThrow({
       where: { id: page.id },
@@ -389,6 +433,7 @@ type PageConfiguration = {
   id: string;
   metaPageId: string;
   isActive: boolean;
+  humanAgentEnabled: boolean;
   conversationStartDate: string | null;
   timeZone: string;
   cutoffAt: string | null;

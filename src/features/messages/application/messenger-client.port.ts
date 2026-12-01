@@ -1,9 +1,12 @@
 export const MESSENGER_CLIENT = Symbol('MESSENGER_CLIENT');
 
+export type MessengerMessageTag = 'HUMAN_AGENT';
+
 export interface SendTextMessageInput {
   metaPageId: string;
   recipientPsid: string;
   text: string;
+  messageTag?: MessengerMessageTag;
 }
 
 export interface SendTextMessageResult {
@@ -30,6 +33,7 @@ export interface SendMediaAttachmentInput {
   recipientPsid: string;
   type: MessengerAttachmentType;
   attachmentId: string;
+  messageTag?: MessengerMessageTag;
 }
 
 export interface MessengerClient {

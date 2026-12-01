@@ -2698,6 +2698,12 @@
                     "type": "string",
                     "maxLength": 2000
                   },
+                  "humanAgentConfirmed": {
+                    "type": "string",
+                    "enum": [
+                      "true"
+                    ]
+                  },
                   "file": {
                     "type": "string",
                     "format": "binary"
@@ -4890,6 +4896,7 @@
           "FACEBOOK_PAGE_ALREADY_CONFIGURED",
           "FACEBOOK_PAGE_CONNECTION_CHECK_FAILED",
           "FACEBOOK_PAGE_CONFIGURATION_NOT_READY",
+          "HUMAN_AGENT_CONFIRMATION_REQUIRED",
           "INVALID_FACEBOOK_PAGE_CONFIGURATION",
           "FACEBOOK_SEND_FAILED",
           "FACEBOOK_WEBHOOK_SIGNATURE_INVALID",
@@ -5439,6 +5446,9 @@
           "isActive": {
             "type": "boolean"
           },
+          "humanAgentEnabled": {
+            "type": "boolean"
+          },
           "conversationStartDate": {
             "type": "string",
             "format": "date",
@@ -5490,6 +5500,7 @@
           "name",
           "category",
           "isActive",
+          "humanAgentEnabled",
           "conversationStartDate",
           "timeZone",
           "cutoffAt",
@@ -5517,6 +5528,11 @@
             "type": "object",
             "maxLength": 160,
             "nullable": true
+          },
+          "humanAgentEnabled": {
+            "type": "boolean",
+            "default": false,
+            "description": "Enable only after the Meta app has Human Agent permission; allows qualifying manual support replies between 24 hours and seven days."
           },
           "conversationStartDate": {
             "type": "string",
@@ -5553,6 +5569,10 @@
             "type": "object",
             "maxLength": 160,
             "nullable": true
+          },
+          "humanAgentEnabled": {
+            "type": "boolean",
+            "description": "Enable only after the Meta app has Human Agent permission; allows qualifying manual support replies between 24 hours and seven days."
           },
           "conversationStartDate": {
             "type": "string",
@@ -6399,6 +6419,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "humanAgentConfirmed": {
+            "type": "boolean",
+            "description": "Explicit confirmation for a manual, non-promotional Human Agent support reply outside the standard window."
+          },
           "text": {
             "type": "string",
             "example": "Hello, how can I help you?",
@@ -6493,12 +6517,16 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "humanAgentConfirmationRequired": {
+            "type": "boolean"
           }
         },
         "required": [
           "allowed",
           "reason",
-          "expiresAt"
+          "expiresAt",
+          "humanAgentConfirmationRequired"
         ]
       },
       "MessageSendAttemptEnvelopeResponseDto": {
