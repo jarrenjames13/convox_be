@@ -39,13 +39,19 @@ export class PrismaFacebookPageCredentialProvider implements FacebookPageCredent
       };
     }
 
-    // Temporary development fallback for existing local setups. Database
-    // credentials always take precedence and production can remove these vars.
+    // Temporary fallback for existing local and test setups. Production must
+    // read Page credentials from the encrypted PostgreSQL credential record.
     const configuredPageId = this.config.get<string>('META_PAGE_ID')?.trim();
     const accessToken = this.config
       .get<string>('META_PAGE_ACCESS_TOKEN')
       ?.trim();
-    if (configuredPageId === metaPageId && accessToken) {
+    const allowDevelopmentCredentials =
+      this.config.get<string>('NODE_ENV') !== 'production';
+    if (
+      allowDevelopmentCredentials &&
+      configuredPageId === metaPageId &&
+      accessToken
+    ) {
       return {
         metaPageId,
         accessToken,
