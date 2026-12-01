@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PageConnectionStatus, PageSyncStatus, UserRole } from '@prisma/client';
+import {
+  MessageDirection,
+  PageConnectionStatus,
+  PageSyncStatus,
+  ReplyDeadlineState,
+  UserRole,
+} from '@prisma/client';
 import { PrismaService } from '../../../../core/database/prisma.service';
 import { PrismaAssignmentRepository } from '../../../assignments/infrastructure/persistence/prisma-assignment.repository';
 import {
@@ -171,6 +177,9 @@ export class PrismaPagesRepository implements PagesRepository {
         input.cutoffAt !== undefined &&
         current.cutoffAt !== null &&
         input.cutoffAt < current.cutoffAt;
+      const movesCutoffForward =
+        input.cutoffAt !== undefined &&
+        (current.cutoffAt === null || input.cutoffAt > current.cutoffAt);
       if (movesCutoffBackwards && !input.confirmBackfill) {
         return { status: 'backfill_confirmation_required' };
       }
@@ -200,6 +209,14 @@ export class PrismaPagesRepository implements PagesRepository {
         },
         select: pageConfigurationSelection,
       });
+
+      if (movesCutoffForward && input.cutoffAt !== undefined) {
+        await this.cancelDeadlinesOutsideForwardCutoff(
+          transaction,
+          input.id,
+          input.cutoffAt,
+        );
+      }
 
       if (input.credential && current.credentialRef) {
         await transaction.pageCredential.deleteMany({
@@ -233,6 +250,63 @@ export class PrismaPagesRepository implements PagesRepository {
         },
       });
       return { status: 'updated', page };
+    });
+  }
+
+  private async cancelDeadlinesOutsideForwardCutoff(
+    transaction: Prisma.TransactionClient,
+    pageId: string,
+    cutoffAt: Date,
+  ): Promise<void> {
+    // Deadlines keep their audit timestamps but no trigger-message ID, so
+    // retain only those with an in-scope inbound message still awaiting reply.
+    const pendingDeadlines =
+      await transaction.conversationReplyDeadline.findMany({
+        where: {
+          pageId,
+          state: {
+            in: [ReplyDeadlineState.ACTIVE, ReplyDeadlineState.OVERDUE],
+          },
+        },
+        select: {
+          id: true,
+          conversation: {
+            select: {
+              lastHumanReplyAt: true,
+              messages: {
+                where: {
+                  direction: MessageDirection.INBOUND,
+                  sentAt: { gte: cutoffAt },
+                },
+                orderBy: [{ sentAt: 'desc' }, { id: 'desc' }],
+                take: 1,
+                select: { sentAt: true },
+              },
+            },
+          },
+        },
+      });
+    const invalidDeadlineIds = pendingDeadlines
+      .filter(({ conversation }) => {
+        const latestInbound = conversation.messages[0];
+        return (
+          !latestInbound ||
+          (conversation.lastHumanReplyAt !== null &&
+            latestInbound.sentAt <= conversation.lastHumanReplyAt)
+        );
+      })
+      .map(({ id }) => id);
+    if (!invalidDeadlineIds.length) return;
+
+    await transaction.conversationReplyDeadline.updateMany({
+      where: {
+        id: { in: invalidDeadlineIds },
+        pageId,
+        state: {
+          in: [ReplyDeadlineState.ACTIVE, ReplyDeadlineState.OVERDUE],
+        },
+      },
+      data: { state: ReplyDeadlineState.CANCELLED },
     });
   }
 

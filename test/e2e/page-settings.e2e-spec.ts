@@ -1,5 +1,10 @@
 import { NestFactory } from '@nestjs/core';
-import { PageSyncMode, PageSyncStatus } from '@prisma/client';
+import {
+  MessageDirection,
+  PageSyncMode,
+  PageSyncStatus,
+  ReplyDeadlineState,
+} from '@prisma/client';
 import { PrismaService } from '../../src/core/database/prisma.service';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/core/config/configure-app';
@@ -241,6 +246,23 @@ describe('Facebook Page configuration (E2E)', () => {
     const conversationId = exactBoundaryMessage?.conversationId;
     expect(conversationId).toBeDefined();
 
+    const agent = await prisma.user.findUniqueOrThrow({
+      where: { username: `page-config-agent-${suffix}` },
+      select: { id: true },
+    });
+    const excludedByForwardCutoff = await seedAssignedDeadline(
+      pageIdA,
+      agent.id,
+      `excluded-${suffix}`,
+      new Date('2025-12-31T17:00:00.000Z'),
+    );
+    const stillInScopeAfterForwardCutoff = await seedAssignedDeadline(
+      pageIdA,
+      agent.id,
+      `in-scope-${suffix}`,
+      new Date('2026-01-01T16:00:00.000Z'),
+    );
+
     const visible = await appRequest()
       .get('/api/v1/conversations')
       .set(bearer(superAdminToken))
@@ -260,6 +282,28 @@ describe('Facebook Page configuration (E2E)', () => {
     expect(body<PageConfiguration>(movedForward).cutoffAt).toBe(
       '2026-01-01T16:00:00.000Z',
     );
+    const excludedDeadline =
+      await prisma.conversationReplyDeadline.findUniqueOrThrow({
+        where: { id: excludedByForwardCutoff.deadlineId },
+      });
+    expect(excludedDeadline.state).toBe(ReplyDeadlineState.CANCELLED);
+    const inScopeDeadline =
+      await prisma.conversationReplyDeadline.findUniqueOrThrow({
+        where: { id: stillInScopeAfterForwardCutoff.deadlineId },
+      });
+    expect(inScopeDeadline.state).toBe(ReplyDeadlineState.ACTIVE);
+    expect(
+      await prisma.message.findUnique({
+        where: { id: excludedByForwardCutoff.messageId },
+        select: { id: true },
+      }),
+    ).not.toBeNull();
+    expect(
+      await prisma.conversation.findUnique({
+        where: { id: excludedByForwardCutoff.conversationId },
+        select: { id: true },
+      }),
+    ).not.toBeNull();
     const hiddenList = await appRequest()
       .get('/api/v1/conversations')
       .set(bearer(superAdminToken))
@@ -289,7 +333,9 @@ describe('Facebook Page configuration (E2E)', () => {
         volumeByPage: Array<{ pageId: string; conversations: number }>;
       }>(hiddenAnalytics).volumeByPage.find((row) => row.pageId === pageIdA)
         ?.conversations,
-    ).toBe(0);
+      // The deadline fixture at the new inclusive cutoff remains reportable;
+      // only the original pre-cutoff thread is hidden here.
+    ).toBe(1);
 
     const freshReplyAtNewCutoff = new Date('2026-01-01T16:00:00.000Z');
     const freshMessageId = `fresh-reply-${suffix}`;
@@ -321,7 +367,9 @@ describe('Facebook Page configuration (E2E)', () => {
         volumeByPage: Array<{ pageId: string; conversations: number }>;
       }>(recoveredAnalytics).volumeByPage.find((row) => row.pageId === pageIdA)
         ?.conversations,
-    ).toBe(1);
+      // The forward-cutoff deadline fixture remains in scope alongside the
+      // original thread, which re-enters after its fresh in-scope reply.
+    ).toBe(2);
 
     await appRequest()
       .patch(`/api/v1/pages/${pageIdA}`)
@@ -388,6 +436,62 @@ function pageInput(
     conversationStartDate,
     timeZone,
     accessToken,
+  };
+}
+
+async function seedAssignedDeadline(
+  pageId: string,
+  agentId: string,
+  key: string,
+  inboundAt: Date,
+) {
+  const contact = await prisma.contact.create({
+    data: {
+      pageId,
+      metaPsid: `cutoff-deadline-${key}`,
+    },
+    select: { id: true },
+  });
+  const conversation = await prisma.conversation.create({
+    data: {
+      pageId,
+      contactId: contact.id,
+      assignedAgentId: agentId,
+      status: 'ASSIGNED',
+      assignedAt: new Date(inboundAt.getTime() - 1_000),
+      assignmentVersion: 1,
+      lastInboundAt: inboundAt,
+      lastMessageAt: inboundAt,
+    },
+    select: { id: true },
+  });
+  const message = await prisma.message.create({
+    data: {
+      conversationId: conversation.id,
+      metaMessageId: `cutoff-deadline-${key}`,
+      direction: MessageDirection.INBOUND,
+      senderType: 'CUSTOMER',
+      content: 'Synthetic cutoff deadline message',
+      sentAt: inboundAt,
+    },
+    select: { id: true },
+  });
+  const deadline = await prisma.conversationReplyDeadline.create({
+    data: {
+      conversationId: conversation.id,
+      pageId,
+      currentOwnerAgentId: agentId,
+      assignmentVersion: 1,
+      replyWaitStartedAt: inboundAt,
+      replyDeadlineAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1_000),
+      replyTimeoutHours: 24,
+    },
+    select: { id: true },
+  });
+  return {
+    conversationId: conversation.id,
+    messageId: message.id,
+    deadlineId: deadline.id,
   };
 }
 
