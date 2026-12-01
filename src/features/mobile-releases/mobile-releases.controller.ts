@@ -180,9 +180,13 @@ export class MobileReleasesController {
   @ApiResponse({ status: 404, type: ApiErrorResponseDto })
   async download(
     @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: Request,
     @Res() response: Response,
   ): Promise<void> {
-    const url = await this.releases.resolveDownload(id);
+    const url = await this.releases.resolveDownload(
+      id,
+      requestMetadata(request),
+    );
     response.setHeader('Cache-Control', 'no-store');
     response.redirect(302, url);
   }

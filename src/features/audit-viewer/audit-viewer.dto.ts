@@ -41,6 +41,7 @@ export const AUDIT_ACTION_FILTERS = [
   'mobile_release.verification_rejected',
   'mobile_release.verified_manually',
   'mobile_release.published',
+  'mobile_release.download_opened',
   'mobile_update_policy.changed',
   'webhook.receipt_replayed',
 ] as const;

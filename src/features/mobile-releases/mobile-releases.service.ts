@@ -407,7 +407,10 @@ export class MobileReleasesService {
     };
   }
 
-  async resolveDownload(releaseId: string): Promise<string> {
+  async resolveDownload(
+    releaseId: string,
+    request: MobileReleaseRequestMetadata,
+  ): Promise<string> {
     const release = await this.prisma.mobileRelease.findUnique({
       where: { id: releaseId },
     });
@@ -420,7 +423,20 @@ export class MobileReleasesService {
     ) {
       throw new NotFoundException('Published mobile release not found.');
     }
-    return validateExternalUrl(release.externalUrl);
+    const url = validateExternalUrl(release.externalUrl);
+    await this.audit.record({
+      action: 'mobile_release.download_opened',
+      resourceType: 'mobile_release',
+      resourceId: release.id,
+      metadata: {
+        platform: fromPlatform(release.platform),
+        channel: fromChannel(release.channel),
+        buildNumber: release.buildNumber,
+        mode: 'EXTERNAL_REDIRECT',
+      },
+      ...request,
+    });
+    return url;
   }
 }
 

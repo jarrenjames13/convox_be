@@ -246,7 +246,13 @@ describe('mobile release policy (E2E)', () => {
       .set(bearer(superAdminToken))
       .expect(200);
     const auditItems = body<{
-      items: Array<{ action: string; resourceType: string }>;
+      items: Array<{
+        action: string;
+        resourceType: string;
+        resourceId: string | null;
+        actorUserId: string | null;
+        metadata: Record<string, unknown> | null;
+      }>;
     }>(audit).items;
     expect(auditItems).toEqual(
       expect.arrayContaining([
@@ -259,11 +265,27 @@ describe('mobile release policy (E2E)', () => {
           resourceType: 'mobile_release',
         }),
         expect.objectContaining({
+          action: 'mobile_release.download_opened',
+          resourceType: 'mobile_release',
+          resourceId: created.id,
+          actorUserId: null,
+          metadata: {
+            platform: 'android',
+            channel: 'production',
+            buildNumber,
+            mode: 'EXTERNAL_REDIRECT',
+          },
+        }),
+        expect.objectContaining({
           action: 'mobile_update_policy.changed',
           resourceType: 'mobile_update_policy',
         }),
       ]),
     );
+    const downloadEvent = auditItems.find(
+      (item) => item.action === 'mobile_release.download_opened',
+    );
+    expect(JSON.stringify(downloadEvent)).not.toContain(downloadUrl);
   });
 });
 
