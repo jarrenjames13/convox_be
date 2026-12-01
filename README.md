@@ -77,6 +77,6 @@ This writes `docs/api/openapi.json` without connecting to PostgreSQL, Redis, or 
 
 ## Temporary development Facebook Page
 
-`META_PAGE_ID` and `META_PAGE_ACCESS_TOKEN` are temporary development configuration for a single Page. They must be retired when database-backed Page management is implemented. Meta credentials are read only through the infrastructure credential provider and must not be logged or returned by API endpoints.
+`META_PAGE_ID` and `META_PAGE_ACCESS_TOKEN` provide a local development/test fallback for one Page. Production ignores this fallback and requires the Page-specific credential record. Page tokens are encrypted with AES-256-GCM before their ciphertext is stored in PostgreSQL; keep `PAGE_CREDENTIAL_ENCRYPTION_KEY` in backend deployment secrets, separately from the database. Meta credentials are read only through the infrastructure credential provider and must not be logged or returned by API endpoints.
 
 Configure `META_APP_ID`, `META_APP_SECRET`, and `META_WEBHOOK_VERIFY_TOKEN` for webhook ingestion. The public webhook callback is `/api/v1/webhooks/meta`; configure Meta to send webhook requests there after making the service reachable.
