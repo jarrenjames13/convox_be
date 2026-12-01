@@ -119,14 +119,14 @@ The requirements source is the workspace [Messenger round-robin plan](../../../d
 
 ## Slice 10 — Web acceptance and staging verification
 
-- [ ] Complete Playwright coverage for login/refresh, inbound assignment, filters, history paging, reply, resolve, transfer, access revocation, reconnect, and queue recovery for two agents and one supervisor.
-- [ ] Verify mobile-width layouts, keyboard use, accessible themes/navigation, and consistent loading, empty, and error states.
-- [ ] Run backend typecheck, lint, unit, integration, E2E, and build checks; run frontend typecheck, lint, build, and relevant browser scenarios.
-- [ ] Use isolated PostgreSQL/Redis and synthetic data; test migrations, workers, deployment, and rollback without production customer data.
+- [x] Verify Inbox browser flows for authenticated agents and supervisors: Page/status/needs-reply filters, history paging, one displayed reply, resolve, transfer, former-agent access loss, and server-derived reply-window blocking. Backend PostgreSQL E2E covers inbound assignment, socket authorization, reconnect/queue snapshot, and pending-send recovery after app restart for two agents and one supervisor.
+- [x] Verify the matching expand/collapse sidebar hover hints and shortcut, mobile navigation drawer and Escape focus return, theme persistence, and Inbox loading, empty, and retryable error states. Earlier Slice 6 acceptance covered responsive Inbox sizing and keyboard navigation.
+- [x] Run backend typecheck, lint, unit, integration, E2E, and build checks; run frontend typecheck, lint, build, and Playwright browser scenarios.
+- [x] Use an isolated PostgreSQL/Redis stack and synthetic data for migration deployment, checkpoint/cooldown/credential-rotation recovery, assignment, send, transfer, access revocation, and restart recovery. No production customer data was used.
 - [ ] Verify two independent test Pages, Meta permissions/webhooks, token rotation, queue restart/retry, checkpoint recovery, Graph rate limits, and cross-instance event delivery.
 - [ ] Record staging observations and queue-health thresholds; do not claim pilot/production readiness without live verification.
 
-**Status:** Not started. **Tests/results:** pending. **External blockers:** staging services, Meta test Pages, and deployment/rollback access. **Implementation commits:** pending.
+**Status:** Local acceptance complete; staging and live-provider verification remain open. **Tests/results:** backend typecheck, lint, build, OpenAPI/Prisma validation, and unit tests (24 suites / 123 tests) passed; isolated PostgreSQL integration tests passed (2 suites / 20 tests), E2E passed (7 suites / 25 tests), and all ten committed migrations deployed. Frontend typecheck, lint, and production build passed; Playwright passed (8 tests) using synthetic API responses, including session refresh, agent filters/Page selection/history/reply/resolve, supervisor transfer/access loss, expired-window blocking, the collapse/expand hover hints, mobile drawer focus return, and loading/empty/error recovery. Earlier local browser acceptance used a PostgreSQL-backed signed-in agent session and mocked Messenger sends. The frontend build reports its main chunk at 502.89 kB, slightly above Vite's 500 kB warning threshold. **External blockers:** no staging services, two Meta test Pages, live Graph permissions/webhooks, or deployment/rollback access are available in this workspace; staging queue-health thresholds and real rate-limit behavior remain unmeasured. **Implementation commits:** backend `329f5e858c602ac87a17b3ce67260ab3422a563b`; frontend `b5f9a473abfe986ee845919c06c7ee20089b2654`.
 
 ## Slice 11 — Follow-up parity work
 
