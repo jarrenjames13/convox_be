@@ -27,6 +27,8 @@ export interface AgentPresenceRealtimeEvent {
 }
 
 export interface RealtimePublisher {
+  /** Wake this process's outbox relay after a source transaction commits. */
+  wakeOutboxRelay?(): Promise<void>;
   publishConversationCreated(event: ConversationRealtimeEvent): Promise<void>;
   publishConversationAssigned(event: ConversationRealtimeEvent): Promise<void>;
   publishConversationReassigned(

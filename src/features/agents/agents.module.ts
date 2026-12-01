@@ -4,9 +4,10 @@ import { AgentsService } from './application/agents.service';
 import { PrismaAgentsRepository } from './infrastructure/persistence/prisma-agents.repository';
 import { AgentsController } from './presentation/http/agents.controller';
 import { RealtimeModule } from '../realtime/realtime.module';
+import { AssignmentsModule } from '../assignments/assignments.module';
 
 @Module({
-  imports: [RealtimeModule],
+  imports: [RealtimeModule, AssignmentsModule],
   controllers: [AgentsController],
   providers: [
     AgentsService,

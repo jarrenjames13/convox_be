@@ -1,5 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ApplicationException } from '../../../core/common/application.exception';
+import { REALTIME_PUBLISHER } from '../../../core/realtime/realtime-publisher.port';
+import type { RealtimePublisher } from '../../../core/realtime/realtime-publisher.port';
 import { ASSIGNMENT_REPOSITORY } from './assignment-repository.port';
 import type { AssignmentRepository } from './assignment-repository.port';
 
@@ -8,10 +10,28 @@ export class AssignmentsService {
   constructor(
     @Inject(ASSIGNMENT_REPOSITORY)
     private readonly repository: AssignmentRepository,
+    @Inject(REALTIME_PUBLISHER) private readonly realtime: RealtimePublisher,
   ) {}
 
-  assignNewConversation(conversationId: string) {
-    return this.repository.assignRoundRobin(conversationId);
+  async assignNewConversation(conversationId: string) {
+    const result = await this.repository.assignRoundRobin(conversationId);
+    await this.realtime.wakeOutboxRelay?.();
+    return result;
+  }
+
+  async recoverPageBacklog(pageId: string): Promise<void> {
+    await this.repository.recoverPageBacklog(pageId);
+    await this.realtime.wakeOutboxRelay?.();
+  }
+
+  async recoverAgentBacklogs(agentId: string): Promise<void> {
+    await this.repository.recoverAgentBacklogs(agentId);
+    await this.realtime.wakeOutboxRelay?.();
+  }
+
+  async recoverAllPageBacklogs(): Promise<void> {
+    await this.repository.recoverAllPageBacklogs();
+    await this.realtime.wakeOutboxRelay?.();
   }
 
   async manuallyAssign(
@@ -39,6 +59,7 @@ export class AssignmentsService {
         HttpStatus.CONFLICT,
       );
     }
+    if (result.status === 'assigned') await this.realtime.wakeOutboxRelay?.();
     return result;
   }
 }

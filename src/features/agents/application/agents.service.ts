@@ -6,9 +6,10 @@ import {
 } from '@nestjs/common';
 import { PresenceStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { AssignmentsService } from '../../assignments/application/assignments.service';
+import { ApplicationException } from '../../../core/common/application.exception';
 import { REALTIME_PUBLISHER } from '../../../core/realtime/realtime-publisher.port';
 import type { RealtimePublisher } from '../../../core/realtime/realtime-publisher.port';
-import { ApplicationException } from '../../../core/common/application.exception';
 import {
   composeFullName,
   splitFullName,
@@ -25,6 +26,7 @@ import type {
 export class AgentsService {
   constructor(
     @Inject(AGENTS_REPOSITORY) private readonly repository: AgentRepository,
+    private readonly assignments: AssignmentsService,
     @Inject(REALTIME_PUBLISHER) private readonly realtime: RealtimePublisher,
   ) {}
 
@@ -77,22 +79,22 @@ export class AgentsService {
         'Agent not found.',
         HttpStatus.NOT_FOUND,
       );
+    if (input.maxActiveConversations !== undefined) {
+      await this.assignments.recoverAgentBacklogs(input.id);
+    }
     return agent;
   }
 
   async setActive(input: Parameters<AgentRepository['setActive']>[0]) {
-    const agent = await this.repository.setActive(input);
+    const { agent } = await this.repository.setActive(input);
     if (!agent)
       throw new ApplicationException(
         'AGENT_NOT_FOUND',
         'Agent not found.',
         HttpStatus.NOT_FOUND,
       );
-    await this.realtime.publishAgentPresenceChanged({
-      agentId: agent.userId,
-      presenceStatus: agent.presenceStatus,
-      acceptingConversations: agent.acceptingConversations,
-    });
+    await this.realtime.wakeOutboxRelay?.();
+    if (!input.isActive) await this.assignments.recoverAllPageBacklogs();
     return agent;
   }
 
@@ -109,11 +111,8 @@ export class AgentsService {
         HttpStatus.NOT_FOUND,
       );
     }
-    await this.realtime.publishAgentPresenceChanged({
-      agentId: agent.userId,
-      presenceStatus: agent.presenceStatus,
-      acceptingConversations: agent.acceptingConversations,
-    });
+    await this.realtime.wakeOutboxRelay?.();
+    await this.assignments.recoverAgentBacklogs(input.id);
     return agent;
   }
 }

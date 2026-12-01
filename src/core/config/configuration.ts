@@ -68,6 +68,18 @@ const environmentSchema = z.object({
     z.string().min(32).optional(),
   ),
   CONVERSATION_REOPEN_WINDOW_HOURS: z.coerce.number().int().min(1).default(24),
+  CONVERSATION_AUTO_REASSIGN_AFTER_HOURS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(168)
+    .default(24),
+  AGENT_PRESENCE_FRESHNESS_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(30)
+    .max(3600)
+    .default(120),
   SEED_ADMIN_EMAIL: z.string().email().optional(),
   SEED_ADMIN_PASSWORD: z.string().min(12).optional(),
   SEED_AGENT_PASSWORD: z.string().min(12).optional(),

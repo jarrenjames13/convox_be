@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PageConnectionStatus, PageSyncStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../../../../core/database/prisma.service';
+import { PrismaAssignmentRepository } from '../../../assignments/infrastructure/persistence/prisma-assignment.repository';
 import {
   PageConfiguration,
   PageCredentialRecord,
@@ -30,7 +31,10 @@ const pageConfigurationSelection = {
 
 @Injectable()
 export class PrismaPagesRepository implements PagesRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly assignments: PrismaAssignmentRepository,
+  ) {}
 
   listPageConfigurations(): Promise<PageConfiguration[]> {
     return this.prisma.facebookPage.findMany({
@@ -348,6 +352,7 @@ export class PrismaPagesRepository implements PagesRepository {
       where:
         actor.role === UserRole.AGENT
           ? {
+              isActive: true,
               agents: {
                 some: { agentId: actor.id, isEnabled: true },
               },
@@ -402,6 +407,9 @@ export class PrismaPagesRepository implements PagesRepository {
     input: PageAgentInput,
   ): Promise<'ok' | 'page_missing' | 'agent_missing'> {
     return this.prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM facebook_pages WHERE id = ${input.pageId}::uuid FOR UPDATE
+      `;
       const page = await transaction.facebookPage.findUnique({
         where: { id: input.pageId },
         select: { id: true },
@@ -449,24 +457,17 @@ export class PrismaPagesRepository implements PagesRepository {
 
   removeAgent(
     input: Omit<PageAgentInput, 'maxActiveConversations'>,
-  ): Promise<boolean> {
+  ): Promise<
+    import('../../../assignments/application/assignment-repository.port').PageMembershipRemovalResult
+  > {
     return this.prisma.$transaction(async (transaction) => {
-      const result = await transaction.pageAgent.deleteMany({
-        where: { pageId: input.pageId, agentId: input.agentId },
+      return this.assignments.removePageMemberInTransaction(transaction, {
+        pageId: input.pageId,
+        agentId: input.agentId,
+        actorUserId: input.actorUserId,
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
       });
-      if (result.count === 0) return false;
-      await transaction.auditLog.create({
-        data: {
-          actorUserId: input.actorUserId,
-          action: 'page.agent_removed',
-          resourceType: 'facebook_page',
-          resourceId: input.pageId,
-          ipAddress: input.ipAddress,
-          userAgent: input.userAgent,
-          metadata: { agentId: input.agentId } satisfies Prisma.InputJsonValue,
-        },
-      });
-      return true;
     });
   }
 }

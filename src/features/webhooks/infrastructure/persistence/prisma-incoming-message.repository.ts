@@ -4,13 +4,16 @@ import {
   AssignmentType,
   ConversationStatus,
   MessageDirection,
+  MessageSendAttemptStatus,
   MessageSenderType,
   Prisma,
-  UserRole,
+  ReplyDeadlineState,
 } from '@prisma/client';
 import { ApplicationException } from '../../../../core/common/application.exception';
 import { PrismaService } from '../../../../core/database/prisma.service';
+import { insertRealtimeOutboxEvent } from '../../../../core/realtime/realtime-outbox.helper';
 import { PrismaAssignmentRepository } from '../../../assignments/infrastructure/persistence/prisma-assignment.repository';
+import { isWithinProviderReopenWindow } from '../../domain/conversation-reopen-window';
 import {
   IncomingMessageRepository,
   IncomingMessageResult,
@@ -24,9 +27,17 @@ const activeStatuses: ConversationStatus[] = [
   ConversationStatus.WAITING_CUSTOMER,
 ];
 
+const openReplyDeadlineStates = [
+  ReplyDeadlineState.ACTIVE,
+  ReplyDeadlineState.OVERDUE,
+  ReplyDeadlineState.HANDED_OFF,
+];
+const META_ECHO_MATCH_WINDOW_MS = 15 * 60 * 1000;
+
 @Injectable()
 export class PrismaIncomingMessageRepository implements IncomingMessageRepository {
   private readonly reopenWindowMs: number;
+  private readonly metaAppId: string;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -38,6 +49,7 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
       60 *
       60 *
       1000;
+    this.metaAppId = config.get<string>('META_APP_ID')?.trim() ?? '';
   }
 
   async processMessage(
@@ -169,8 +181,20 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
           const lockedConversation =
             await transaction.conversation.findUniqueOrThrow({
               where: { id: conversation.id },
-              select: { assignedAgentId: true, lastMessageAt: true },
+              select: {
+                assignedAgentId: true,
+                lastMessageAt: true,
+                lastHumanReplyAt: true,
+                firstResponseAt: true,
+                status: true,
+              },
             });
+          const candidateAttempt = await this.findMatchingSendAttempt(
+            transaction,
+            message,
+            page.id,
+            timestamp,
+          );
           const messageRecord = await transaction.message.create({
             data: {
               conversationId: conversation.id,
@@ -189,6 +213,48 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
               sentAt: true,
             },
           });
+          let reconciledAttemptId: string | undefined;
+          let reconciledActorId: string | undefined;
+          if (candidateAttempt) {
+            const updatedAttempt =
+              await transaction.messageSendAttempt.updateMany({
+                where: {
+                  id: candidateAttempt.id,
+                  status: {
+                    in: [
+                      MessageSendAttemptStatus.SENDING,
+                      MessageSendAttemptStatus.UNKNOWN,
+                    ],
+                  },
+                  metaMessageId: null,
+                  messageId: null,
+                },
+                data: {
+                  status: MessageSendAttemptStatus.SENT,
+                  metaMessageId: message.metaMessageId,
+                  messageId: messageRecord.id,
+                  sentAt: timestamp,
+                  errorCode: null,
+                },
+              });
+            if (updatedAttempt.count === 1) {
+              reconciledAttemptId = candidateAttempt.id;
+              reconciledActorId = candidateAttempt.actorId;
+              await transaction.message.update({
+                where: { id: messageRecord.id },
+                data: {
+                  senderType: MessageSenderType.AGENT,
+                  senderId: candidateAttempt.actorId,
+                },
+              });
+            }
+          }
+          const reconciled = Boolean(reconciledAttemptId);
+          const statusChanged =
+            reconciled &&
+            (lockedConversation.status === ConversationStatus.ASSIGNED ||
+              lockedConversation.status ===
+                ConversationStatus.WAITING_CUSTOMER);
           await transaction.conversation.update({
             where: { id: conversation.id },
             data: {
@@ -196,6 +262,67 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
               lockedConversation.lastMessageAt > timestamp
                 ? {}
                 : { lastMessageAt: timestamp }),
+              ...(reconciled
+                ? {
+                    lastHumanReplyAt:
+                      lockedConversation.lastHumanReplyAt &&
+                      lockedConversation.lastHumanReplyAt > timestamp
+                        ? lockedConversation.lastHumanReplyAt
+                        : timestamp,
+                    firstResponseAt:
+                      lockedConversation.firstResponseAt ?? timestamp,
+                    ...(statusChanged
+                      ? { status: ConversationStatus.IN_PROGRESS }
+                      : {}),
+                  }
+                : {}),
+            },
+          });
+          if (reconciled) {
+            await transaction.conversationReplyDeadline.updateMany({
+              where: {
+                conversationId: conversation.id,
+                state: { in: openReplyDeadlineStates },
+              },
+              data: {
+                state: ReplyDeadlineState.COMPLETED,
+                completedAt: timestamp,
+              },
+            });
+          }
+          if (createdConversation) {
+            await insertRealtimeOutboxEvent(transaction, {
+              eventName: 'conversation.created',
+              conversationId: conversation.id,
+              payload: {
+                conversationId: conversation.id,
+                pageId: page.id,
+                assignedAgentId: lockedConversation.assignedAgentId,
+              },
+            });
+          }
+          if (statusChanged) {
+            await insertRealtimeOutboxEvent(transaction, {
+              eventName: 'conversation.status_changed',
+              conversationId: conversation.id,
+              payload: {
+                conversationId: conversation.id,
+                pageId: page.id,
+                assignedAgentId: lockedConversation.assignedAgentId,
+                actorUserId: reconciledActorId,
+                status: ConversationStatus.IN_PROGRESS,
+              },
+            });
+          }
+          await insertRealtimeOutboxEvent(transaction, {
+            eventName: 'message.sent',
+            conversationId: conversation.id,
+            payload: {
+              conversationId: conversation.id,
+              pageId: page.id,
+              assignedAgentId: lockedConversation.assignedAgentId,
+              ...(reconciledActorId ? { actorUserId: reconciledActorId } : {}),
+              messageId: messageRecord.id,
             },
           });
 
@@ -207,13 +334,20 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
             message: {
               id: messageRecord.id,
               direction: 'OUTBOUND',
-              senderType: 'PAGE',
+              senderType: reconciled ? 'AGENT' : 'PAGE',
               content: messageRecord.content,
               messageType: messageRecord.messageType,
               sentAt: messageRecord.sentAt,
             },
             createdConversation,
             assigned: false,
+            ...(reconciledActorId ? { actorUserId: reconciledActorId } : {}),
+            ...(reconciled ? { reconciledSend: true, statusChanged } : {}),
+            messageEventPersisted: true,
+            ...(createdConversation
+              ? { conversationCreatedEventPersisted: true }
+              : {}),
+            ...(statusChanged ? { statusEventPersisted: true } : {}),
           };
         });
       } catch (error) {
@@ -221,6 +355,52 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
       }
     }
     throw new Error('Page message processing retries exhausted.');
+  }
+
+  private findMatchingSendAttempt(
+    transaction: Prisma.TransactionClient,
+    message: NormalizedIncomingMessage,
+    pageId: string,
+    timestamp: Date,
+  ) {
+    if (
+      !message.isMetaEcho ||
+      !this.metaAppId ||
+      message.metaAppId !== this.metaAppId ||
+      message.content === null
+    ) {
+      return Promise.resolve(null);
+    }
+
+    const timeTolerance = META_ECHO_MATCH_WINDOW_MS;
+    return transaction.messageSendAttempt
+      .findMany({
+        where: {
+          status: {
+            in: [
+              MessageSendAttemptStatus.SENDING,
+              MessageSendAttemptStatus.UNKNOWN,
+            ],
+          },
+          metaMessageId: null,
+          messageId: null,
+          content: message.content,
+          createdAt: {
+            gte: new Date(timestamp.getTime() - timeTolerance),
+            lte: new Date(timestamp.getTime() + timeTolerance),
+          },
+          conversation: {
+            is: {
+              pageId,
+              contact: { is: { metaPsid: message.senderPsid } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 2,
+        select: { id: true, actorId: true },
+      })
+      .then((matches) => (matches.length === 1 ? matches[0] : null));
   }
 
   private async processInTransaction(
@@ -235,6 +415,8 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
         HttpStatus.BAD_REQUEST,
       );
     }
+    const receivedAt = new Date();
+    const effectiveEventAt = timestamp > receivedAt ? receivedAt : timestamp;
     const duplicate = await transaction.message.findUnique({
       where: { metaMessageId: message.metaMessageId },
       select: { id: true },
@@ -319,9 +501,13 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
     });
     let createdConversation = false;
     let assigned = false;
+    let assignmentEventPersisted = false;
+    let shouldAssign = false;
+    let reassignFromAgentId: string | null = null;
+    let reopenAssignmentVersion: number | null = null;
+    let reopenedSameOwner = false;
 
     if (!conversation) {
-      const now = new Date();
       const resolved = await transaction.conversation.findFirst({
         where: {
           pageId: page.id,
@@ -329,66 +515,103 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
           status: ConversationStatus.RESOLVED,
         },
         orderBy: { resolvedAt: 'desc' },
-        select: { id: true, assignedAgentId: true, resolvedAt: true },
+        select: {
+          id: true,
+          assignedAgentId: true,
+          resolvedAt: true,
+          assignmentVersion: true,
+        },
       });
-      const insideReopenWindow =
+      const insideReopenWindow = Boolean(
         resolved?.resolvedAt &&
-        now.getTime() - resolved.resolvedAt.getTime() <= this.reopenWindowMs;
+        isWithinProviderReopenWindow({
+          resolvedAt: resolved.resolvedAt,
+          providerMessageAt: timestamp,
+          receivedAt,
+          reopenWindowMs: this.reopenWindowMs,
+        }),
+      );
 
       if (resolved && insideReopenWindow) {
         const previousAgentEligible = resolved.assignedAgentId
-          ? await this.isEligibleToRetain(
+          ? await this.assignments.isEligibleForConversationRetentionInTransaction(
               transaction,
-              page.id,
-              resolved.assignedAgentId,
+              {
+                pageId: page.id,
+                agentId: resolved.assignedAgentId,
+                pageReadLockHeld: true,
+              },
             )
           : false;
+        const losesOwner =
+          Boolean(resolved.assignedAgentId) && !previousAgentEligible;
+        if (losesOwner && resolved.assignedAgentId) {
+          reassignFromAgentId = resolved.assignedAgentId;
+          reopenAssignmentVersion = resolved.assignmentVersion;
+        }
         conversation = await transaction.conversation.update({
           where: { id: resolved.id },
           data: {
-            status: previousAgentEligible
-              ? ConversationStatus.ASSIGNED
-              : ConversationStatus.UNASSIGNED,
-            assignedAgentId: previousAgentEligible
-              ? resolved.assignedAgentId
-              : null,
-            assignedAt: previousAgentEligible ? now : null,
+            status:
+              previousAgentEligible || losesOwner
+                ? ConversationStatus.ASSIGNED
+                : ConversationStatus.UNASSIGNED,
+            assignedAgentId:
+              previousAgentEligible || losesOwner
+                ? resolved.assignedAgentId
+                : null,
+            assignedAt: previousAgentEligible || losesOwner ? receivedAt : null,
             resolvedAt: null,
             closedAt: null,
-            openedAt: now,
+            openedAt: effectiveEventAt,
+            firstResponseAt: null,
+            lastInboundAt: effectiveEventAt,
+            lastHumanReplyAt: null,
           },
           select: {
             id: true,
             assignedAgentId: true,
             status: true,
             lastMessageAt: true,
+            assignmentVersion: true,
           },
         });
         if (previousAgentEligible && resolved.assignedAgentId) {
+          reopenedSameOwner = true;
           await transaction.conversationAssignment.create({
             data: {
               conversationId: resolved.id,
               fromAgentId: resolved.assignedAgentId,
               toAgentId: resolved.assignedAgentId,
               assignmentType: AssignmentType.REOPEN,
+              assignmentVersion: resolved.assignmentVersion,
+            },
+          });
+          await insertRealtimeOutboxEvent(transaction, {
+            eventName: 'conversation.assigned',
+            conversationId: resolved.id,
+            payload: {
+              conversationId: resolved.id,
+              pageId: page.id,
+              assignedAgentId: resolved.assignedAgentId,
             },
           });
           assigned = true;
+          assignmentEventPersisted = true;
+        } else if (losesOwner) {
+          // Reassignment is deferred until the inbound message is persisted so
+          // the cutoff-aware allocator can see the message that reopened it.
         } else {
-          const assignment =
-            await this.assignments.assignRoundRobinInTransaction(
-              transaction,
-              conversation.id,
-            );
-          assigned = assignment.status === 'assigned';
-          if (assignment.status === 'assigned') {
-            conversation.assignedAgentId = assignment.toAgentId ?? null;
-            conversation.status = ConversationStatus.ASSIGNED;
-          }
+          shouldAssign = true;
         }
       } else {
         conversation = await transaction.conversation.create({
-          data: { pageId: page.id, contactId: contact.id },
+          data: {
+            pageId: page.id,
+            contactId: contact.id,
+            openedAt: effectiveEventAt,
+            lastInboundAt: effectiveEventAt,
+          },
           select: {
             id: true,
             assignedAgentId: true,
@@ -397,15 +620,7 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
           },
         });
         createdConversation = true;
-        const assignment = await this.assignments.assignRoundRobinInTransaction(
-          transaction,
-          conversation.id,
-        );
-        assigned = assignment.status === 'assigned';
-        if (assignment.status === 'assigned') {
-          conversation.assignedAgentId = assignment.toAgentId ?? null;
-          conversation.status = ConversationStatus.ASSIGNED;
-        }
+        shouldAssign = true;
       }
     }
 
@@ -415,9 +630,19 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
     const lockedConversation = await transaction.conversation.findUniqueOrThrow(
       {
         where: { id: conversation.id },
-        select: { lastMessageAt: true, assignedAgentId: true },
+        select: {
+          lastMessageAt: true,
+          lastInboundAt: true,
+          assignedAgentId: true,
+          status: true,
+          lastHumanReplyAt: true,
+        },
       },
     );
+    const statusChanged =
+      lockedConversation.status === ConversationStatus.WAITING_CUSTOMER &&
+      (!lockedConversation.lastHumanReplyAt ||
+        effectiveEventAt >= lockedConversation.lastHumanReplyAt);
     const messageRecord = await transaction.message.create({
       data: {
         conversationId: conversation.id,
@@ -427,17 +652,85 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
         messageType: message.messageType,
         content: message.content,
         metadata: message.metadata as Prisma.InputJsonValue | undefined,
-        sentAt: timestamp,
+        sentAt: effectiveEventAt,
       },
       select: { id: true, content: true, messageType: true, sentAt: true },
+    });
+    if (reassignFromAgentId && reopenAssignmentVersion !== null) {
+      const reassignment =
+        await this.assignments.reassignReopenedConversationInTransaction(
+          transaction,
+          {
+            conversationId: conversation.id,
+            previousAgentId: reassignFromAgentId,
+            expectedAssignmentVersion: reopenAssignmentVersion,
+            assignedAt: receivedAt,
+          },
+        );
+      assigned = reassignment.status === 'assigned';
+      assignmentEventPersisted = true;
+    } else if (shouldAssign) {
+      const assignment = await this.assignments.assignRoundRobinInTransaction(
+        transaction,
+        conversation.id,
+        { pageReadLockHeld: true },
+      );
+      assigned = assignment.status === 'assigned';
+      assignmentEventPersisted = assigned;
+    }
+    const assignedAgentId = await transaction.conversation.findUniqueOrThrow({
+      where: { id: conversation.id },
+      select: { assignedAgentId: true },
     });
     await transaction.conversation.update({
       where: { id: conversation.id },
       data: {
         ...(lockedConversation.lastMessageAt &&
-        lockedConversation.lastMessageAt > timestamp
+        lockedConversation.lastMessageAt > effectiveEventAt
           ? {}
-          : { lastMessageAt: timestamp }),
+          : { lastMessageAt: effectiveEventAt }),
+        ...(lockedConversation.lastInboundAt &&
+        lockedConversation.lastInboundAt > effectiveEventAt
+          ? {}
+          : { lastInboundAt: effectiveEventAt }),
+        ...(statusChanged ? { status: ConversationStatus.IN_PROGRESS } : {}),
+      },
+    });
+    await this.assignments.ensureReplyDeadlineInTransaction(transaction, {
+      conversationId: conversation.id,
+      restart: reopenedSameOwner,
+    });
+    if (createdConversation) {
+      await insertRealtimeOutboxEvent(transaction, {
+        eventName: 'conversation.created',
+        conversationId: conversation.id,
+        payload: {
+          conversationId: conversation.id,
+          pageId: page.id,
+          assignedAgentId: assignedAgentId.assignedAgentId,
+        },
+      });
+    }
+    if (statusChanged) {
+      await insertRealtimeOutboxEvent(transaction, {
+        eventName: 'conversation.status_changed',
+        conversationId: conversation.id,
+        payload: {
+          conversationId: conversation.id,
+          pageId: page.id,
+          assignedAgentId: assignedAgentId.assignedAgentId,
+          status: ConversationStatus.IN_PROGRESS,
+        },
+      });
+    }
+    await insertRealtimeOutboxEvent(transaction, {
+      eventName: 'message.received',
+      conversationId: conversation.id,
+      payload: {
+        conversationId: conversation.id,
+        pageId: page.id,
+        assignedAgentId: assignedAgentId.assignedAgentId,
+        messageId: messageRecord.id,
       },
     });
 
@@ -445,7 +738,8 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
       duplicate: false,
       conversationId: conversation.id,
       pageId: page.id,
-      assignedAgentId: lockedConversation.assignedAgentId,
+      assignedAgentId: assignedAgentId.assignedAgentId,
+      ...(reassignFromAgentId ? { previousAgentId: reassignFromAgentId } : {}),
       message: {
         id: messageRecord.id,
         direction: 'INBOUND',
@@ -456,6 +750,13 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
       },
       createdConversation,
       assigned,
+      statusChanged,
+      messageEventPersisted: true,
+      ...(createdConversation
+        ? { conversationCreatedEventPersisted: true }
+        : {}),
+      ...(assignmentEventPersisted ? { assignmentEventPersisted: true } : {}),
+      ...(statusChanged ? { statusEventPersisted: true } : {}),
     };
   }
 
@@ -568,6 +869,27 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
           : {}),
       },
     });
+    if (createdConversation) {
+      await insertRealtimeOutboxEvent(transaction, {
+        eventName: 'conversation.created',
+        conversationId: conversation.id,
+        payload: {
+          conversationId: conversation.id,
+          pageId,
+          assignedAgentId: lockedConversation.assignedAgentId,
+        },
+      });
+    }
+    await insertRealtimeOutboxEvent(transaction, {
+      eventName: 'message.received',
+      conversationId: conversation.id,
+      payload: {
+        conversationId: conversation.id,
+        pageId,
+        assignedAgentId: lockedConversation.assignedAgentId,
+        messageId: messageRecord.id,
+      },
+    });
 
     return {
       duplicate: false,
@@ -584,42 +906,11 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
       },
       createdConversation,
       assigned: false,
+      messageEventPersisted: true,
+      ...(createdConversation
+        ? { conversationCreatedEventPersisted: true }
+        : {}),
     };
-  }
-
-  private async isEligibleToRetain(
-    transaction: Prisma.TransactionClient,
-    pageId: string,
-    agentId: string,
-  ): Promise<boolean> {
-    await transaction.$queryRaw`SELECT user_id FROM agent_profiles WHERE user_id = ${agentId}::uuid FOR UPDATE`;
-    const membership = await transaction.pageAgent.findUnique({
-      where: { pageId_agentId: { pageId, agentId } },
-      include: {
-        agent: {
-          include: { user: { select: { isActive: true, role: true } } },
-        },
-      },
-    });
-    if (
-      !membership?.isEnabled ||
-      !membership.agent.acceptingConversations ||
-      !membership.agent.user.isActive ||
-      membership.agent.user.role !== UserRole.AGENT
-    ) {
-      return false;
-    }
-    const workload = await transaction.conversation.count({
-      where: {
-        assignedAgentId: agentId,
-        ...(membership.maxActiveConversations === null ? {} : { pageId }),
-        status: { in: activeStatuses },
-      },
-    });
-    const maximum =
-      membership.maxActiveConversations ??
-      membership.agent.maxActiveConversations;
-    return workload < maximum;
   }
 }
 

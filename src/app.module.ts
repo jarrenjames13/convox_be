@@ -11,6 +11,7 @@ import { HealthController } from './health/health.controller';
 import { AuthModule } from './features/auth/auth.module';
 import { AuditModule } from './features/audit/audit.module';
 import { AgentsModule } from './features/agents/agents.module';
+import { AgentInboxModule } from './features/agents/inbox/agent-inbox.module';
 import { FacebookPagesModule } from './features/facebook-pages/facebook-pages.module';
 import { AssignmentsModule } from './features/assignments/assignments.module';
 import { RealtimeModule } from './features/realtime/realtime.module';
@@ -36,6 +37,7 @@ import { BootstrapModule } from './features/bootstrap/bootstrap.module';
     AuditModule,
     AuthModule,
     AgentsModule,
+    AgentInboxModule,
     FacebookPagesModule,
     AssignmentsModule,
     RealtimeModule,

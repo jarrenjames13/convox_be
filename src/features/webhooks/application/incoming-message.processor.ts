@@ -27,16 +27,43 @@ export class IncomingMessageProcessor {
       conversationId: result.conversationId,
       pageId: result.pageId,
       assignedAgentId: result.assignedAgentId,
+      ...(result.actorUserId ? { actorUserId: result.actorUserId } : {}),
     };
-    if (result.createdConversation) {
+    if (
+      result.createdConversation &&
+      !result.conversationCreatedEventPersisted
+    ) {
       await this.realtime.publishConversationCreated(conversationEvent);
     }
-    if (result.assigned) {
-      await this.realtime.publishConversationAssigned(conversationEvent);
+    if (!result.assignmentEventPersisted) {
+      if (result.previousAgentId) {
+        await this.realtime.publishConversationReassigned({
+          ...conversationEvent,
+          previousAgentId: result.previousAgentId,
+        });
+      } else if (result.assigned) {
+        await this.realtime.publishConversationAssigned(conversationEvent);
+      }
     }
-    await this.realtime.publishMessageReceived({
-      ...conversationEvent,
-      message: result.message,
-    });
+    if (result.statusChanged && !result.statusEventPersisted) {
+      await this.realtime.publishConversationStatusChanged({
+        ...conversationEvent,
+        status: 'IN_PROGRESS',
+      });
+    }
+    if (!result.messageEventPersisted) {
+      if (result.reconciledSend || result.message.direction === 'OUTBOUND') {
+        await this.realtime.publishMessageSent({
+          ...conversationEvent,
+          message: result.message,
+        });
+      } else {
+        await this.realtime.publishMessageReceived({
+          ...conversationEvent,
+          message: result.message,
+        });
+      }
+    }
+    await this.realtime.wakeOutboxRelay?.();
   }
 }

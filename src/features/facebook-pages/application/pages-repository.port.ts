@@ -1,4 +1,5 @@
 import type { PageConnectionStatus, UserRole } from '@prisma/client';
+import type { PageMembershipRemovalResult } from '../../assignments/application/assignment-repository.port';
 
 export const PAGES_REPOSITORY = Symbol('PAGES_REPOSITORY');
 
@@ -108,5 +109,5 @@ export interface PagesRepository {
   ): Promise<'ok' | 'page_missing' | 'agent_missing'>;
   removeAgent(
     input: Omit<PageAgentInput, 'maxActiveConversations'>,
-  ): Promise<boolean>;
+  ): Promise<PageMembershipRemovalResult>;
 }

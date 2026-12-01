@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   AssignmentType,
   ConversationStatus,
+  MessageSendAttemptStatus,
   MessageType,
   PageSyncMode,
   PageSyncStatus,
@@ -21,14 +22,19 @@ import type { Queue } from 'bullmq';
 
 const suffix = randomUUID();
 const metaPageId = `test-page-${suffix}`;
+const metaAppId = 'integration-meta-app-id';
 
 describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
   const prisma = new PrismaService(
     new ConfigService({ DATABASE_URL: process.env.DATABASE_URL }),
   );
-  const assignments = new PrismaAssignmentRepository(prisma);
+  const assignments = new PrismaAssignmentRepository(
+    prisma,
+    new ConfigService({ AGENT_PRESENCE_FRESHNESS_SECONDS: '120' }),
+  );
   const incoming = new PrismaIncomingMessageRepository(prisma, assignments, {
     getOrThrow: () => 24,
+    get: (key: string) => (key === 'META_APP_ID' ? metaAppId : undefined),
   } as unknown as ConfigService);
   const receipts = new PrismaWebhookReceiptRepository(prisma);
   let pageId: string;
@@ -120,6 +126,14 @@ describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
         where: { conversationId: first.conversationId },
       }),
     ).toBe(1);
+    expect(
+      await prisma.realtimeEventOutbox.count({
+        where: {
+          conversationId: first.conversationId,
+          eventName: 'conversation.assigned',
+        },
+      }),
+    ).toBe(1);
   });
 
   it('assigns simultaneous new conversations to different agents and advances the Page cursor twice', async () => {
@@ -181,6 +195,14 @@ describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
     expect(
       await prisma.conversationAssignment.count({
         where: { conversationId: conversation.id },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.realtimeEventOutbox.count({
+        where: {
+          conversationId: conversation.id,
+          eventName: 'conversation.assigned',
+        },
       }),
     ).toBe(0);
   });
@@ -490,6 +512,165 @@ describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
     await expect(incoming.processPageMessage(event)).resolves.toEqual({
       duplicate: true,
     });
+  });
+
+  it('reconciles a unique echo from this Meta app to its uncertain agent send', async () => {
+    const senderPsid = `psid-${suffix}-echo-reconcile`;
+    const received = await incoming.processMessage(
+      inbound(`echo-reconcile-inbound-${suffix}`, senderPsid),
+    );
+    if (received.duplicate || !received.assignedAgentId)
+      throw new Error(
+        'Expected an assigned conversation for send reconciliation.',
+      );
+    expect(received.messageEventPersisted).toBe(true);
+    const inboundOutboxEvent = await prisma.realtimeEventOutbox.findFirst({
+      where: {
+        eventName: 'message.received',
+        conversationId: received.conversationId,
+      },
+      orderBy: { id: 'desc' },
+    });
+    expect(inboundOutboxEvent?.payload).toMatchObject({
+      messageId: received.message.id,
+    });
+
+    const content = 'Confirm this Convox reply once';
+    const timestamp = new Date();
+    const attempt = await prisma.messageSendAttempt.create({
+      data: {
+        conversationId: received.conversationId,
+        actorId: received.assignedAgentId,
+        requestId: randomUUID(),
+        content,
+        status: MessageSendAttemptStatus.UNKNOWN,
+        createdAt: new Date(timestamp.getTime() - 1_000),
+      },
+    });
+    const event = {
+      pageMetaId: metaPageId,
+      metaMessageId: `echo-reconcile-${suffix}`,
+      senderPsid,
+      timestamp: timestamp.toISOString(),
+      direction: 'OUTBOUND' as const,
+      senderType: 'PAGE' as const,
+      isMetaEcho: true,
+      metaAppId,
+      content,
+      messageType: MessageType.TEXT,
+    };
+
+    const result = await incoming.processPageMessage(event);
+    expect(result.duplicate).toBe(false);
+    if (result.duplicate) throw new Error('Expected the app echo to persist.');
+    expect(result).toMatchObject({
+      reconciledSend: true,
+      messageEventPersisted: true,
+      actorUserId: received.assignedAgentId,
+      message: { direction: 'OUTBOUND', senderType: 'AGENT', content },
+    });
+    const sentOutboxEvent = await prisma.realtimeEventOutbox.findFirst({
+      where: {
+        eventName: 'message.sent',
+        conversationId: received.conversationId,
+      },
+      orderBy: { id: 'desc' },
+    });
+    expect(sentOutboxEvent?.payload).toMatchObject({
+      messageId: result.message.id,
+      actorUserId: received.assignedAgentId,
+    });
+    const [savedAttempt, savedMessage, savedConversation] = await Promise.all([
+      prisma.messageSendAttempt.findUniqueOrThrow({
+        where: { id: attempt.id },
+      }),
+      prisma.message.findUniqueOrThrow({
+        where: { metaMessageId: event.metaMessageId },
+      }),
+      prisma.conversation.findUniqueOrThrow({
+        where: { id: received.conversationId },
+      }),
+    ]);
+    expect(savedAttempt).toMatchObject({
+      status: MessageSendAttemptStatus.SENT,
+      metaMessageId: event.metaMessageId,
+    });
+    expect(savedAttempt.messageId).toBe(savedMessage.id);
+    expect(savedMessage).toMatchObject({
+      direction: 'OUTBOUND',
+      senderType: 'AGENT',
+      senderId: received.assignedAgentId,
+      content,
+    });
+    expect(savedConversation).toMatchObject({
+      status: ConversationStatus.IN_PROGRESS,
+      lastHumanReplyAt: timestamp,
+    });
+    expect(
+      await prisma.message.count({
+        where: { metaMessageId: event.metaMessageId },
+      }),
+    ).toBe(1);
+    await expect(incoming.processPageMessage(event)).resolves.toEqual({
+      duplicate: true,
+    });
+    expect(
+      await prisma.message.count({
+        where: { metaMessageId: event.metaMessageId },
+      }),
+    ).toBe(1);
+  });
+
+  it('does not claim an echo from another app as a Convox send', async () => {
+    const senderPsid = `psid-${suffix}-other-echo-app`;
+    const received = await incoming.processMessage(
+      inbound(`other-echo-app-inbound-${suffix}`, senderPsid),
+    );
+    if (received.duplicate || !received.assignedAgentId)
+      throw new Error(
+        'Expected an assigned conversation for send reconciliation.',
+      );
+    const content = 'Same text from a different app';
+    const attempt = await prisma.messageSendAttempt.create({
+      data: {
+        conversationId: received.conversationId,
+        actorId: received.assignedAgentId,
+        requestId: randomUUID(),
+        content,
+        status: MessageSendAttemptStatus.UNKNOWN,
+      },
+    });
+    const event = {
+      pageMetaId: metaPageId,
+      metaMessageId: `other-echo-app-${suffix}`,
+      senderPsid,
+      timestamp: new Date().toISOString(),
+      direction: 'OUTBOUND' as const,
+      senderType: 'PAGE' as const,
+      isMetaEcho: true,
+      metaAppId: 'different-meta-app-id',
+      content,
+      messageType: MessageType.TEXT,
+    };
+
+    const result = await incoming.processPageMessage(event);
+    expect(result.duplicate).toBe(false);
+    if (result.duplicate)
+      throw new Error('Expected external Page echo to persist.');
+    expect(result).not.toHaveProperty('reconciledSend');
+    expect(result).toMatchObject({
+      message: { senderType: 'PAGE', content },
+    });
+    await expect(
+      prisma.messageSendAttempt.findUniqueOrThrow({
+        where: { id: attempt.id },
+      }),
+    ).resolves.toMatchObject({ status: MessageSendAttemptStatus.UNKNOWN });
+    await expect(
+      prisma.message.findUniqueOrThrow({
+        where: { metaMessageId: event.metaMessageId },
+      }),
+    ).resolves.toMatchObject({ senderType: 'PAGE', senderId: null });
   });
 
   it('stores pre-cutover inbound events as passive resolved history without routing', async () => {
@@ -861,6 +1042,7 @@ async function createAgent(
           presenceStatus: 'ONLINE',
           acceptingConversations: true,
           maxActiveConversations: 100,
+          lastSeenAt: new Date(),
         },
       },
     },

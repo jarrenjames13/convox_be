@@ -1,4 +1,5 @@
 import type { PresenceStatus, UserRole } from '@prisma/client';
+import type { AssignmentChangeEvent } from '../../assignments/application/assignment-repository.port';
 
 export const AGENTS_REPOSITORY = Symbol('AGENTS_REPOSITORY');
 
@@ -55,7 +56,7 @@ export interface AgentRepository {
     actorUserId: string;
     ipAddress?: string;
     userAgent?: string;
-  }): Promise<AgentView | null>;
+  }): Promise<{ agent: AgentView | null; changes: AssignmentChangeEvent[] }>;
   setPresence(input: {
     id: string;
     presenceStatus: PresenceStatus;

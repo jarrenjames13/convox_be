@@ -76,4 +76,27 @@ describe('validateEnvironment', () => {
     expect(environment.CORS_ORIGINS).toContain('http://localhost:5173');
     expect(environment.CORS_ORIGINS).toContain('http://127.0.0.1:5173');
   });
+
+  it('defaults the timeout handoff to 24 hours and presence freshness to two minutes', () => {
+    const environment = validateEnvironment(requiredSecrets);
+
+    expect(environment.CONVERSATION_AUTO_REASSIGN_AFTER_HOURS).toBe(24);
+    expect(environment.AGENT_PRESENCE_FRESHNESS_SECONDS).toBe(120);
+  });
+
+  it('limits the timeout handoff to one through 168 hours', () => {
+    expect(
+      validateEnvironment({
+        ...requiredSecrets,
+        CONVERSATION_AUTO_REASSIGN_AFTER_HOURS: '168',
+      }).CONVERSATION_AUTO_REASSIGN_AFTER_HOURS,
+    ).toBe(168);
+
+    expect(() =>
+      validateEnvironment({
+        ...requiredSecrets,
+        CONVERSATION_AUTO_REASSIGN_AFTER_HOURS: '169',
+      }),
+    ).toThrow(/CONVERSATION_AUTO_REASSIGN_AFTER_HOURS/);
+  });
 });

@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PresenceStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../core/database/prisma.service';
+import { insertRealtimeOutboxEvent } from '../../../../core/realtime/realtime-outbox.helper';
 import type { AgentView } from '../../application/agents-repository.port';
+import { PrismaAssignmentRepository } from '../../../assignments/infrastructure/persistence/prisma-assignment.repository';
 import {
   AgentRepository,
   CreateAgentInput,
@@ -34,7 +36,10 @@ const safeAgentSelection = {
 
 @Injectable()
 export class PrismaAgentsRepository implements AgentRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly assignments: PrismaAssignmentRepository,
+  ) {}
 
   list(): Promise<AgentView[]> {
     return this.prisma.agentProfile.findMany({
@@ -129,12 +134,33 @@ export class PrismaAgentsRepository implements AgentRepository {
     actorUserId: string;
     ipAddress?: string;
     userAgent?: string;
-  }): Promise<AgentView | null> {
+  }): Promise<{
+    agent: AgentView | null;
+    changes: import('../../../assignments/application/assignment-repository.port').AssignmentChangeEvent[];
+  }> {
     return this.prisma.$transaction(async (transaction) => {
       const profile = await transaction.agentProfile.findUnique({
         where: { userId: input.id },
       });
-      if (!profile) return null;
+      if (!profile) return { agent: null, changes: [] };
+      let changes: import('../../../assignments/application/assignment-repository.port').AssignmentChangeEvent[] =
+        [];
+      if (!input.isActive) {
+        const memberships = await transaction.pageAgent.findMany({
+          where: { agentId: input.id },
+          select: { pageId: true },
+          orderBy: { pageId: 'asc' },
+        });
+        for (const { pageId } of memberships) {
+          await transaction.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM facebook_pages WHERE id = ${pageId}::uuid FOR UPDATE
+          `;
+        }
+        changes = await this.assignments.revokeAgentInTransaction(
+          transaction,
+          input.id,
+        );
+      }
       await transaction.user.update({
         where: { id: input.id },
         data: { isActive: input.isActive },
@@ -162,10 +188,20 @@ export class PrismaAgentsRepository implements AgentRepository {
           userAgent: input.userAgent,
         },
       });
-      return transaction.agentProfile.findUniqueOrThrow({
+      const agent = await transaction.agentProfile.findUniqueOrThrow({
         where: { userId: input.id },
         select: safeAgentSelection,
       });
+      await insertRealtimeOutboxEvent(transaction, {
+        eventName: 'agent.presence_changed',
+        conversationId: null,
+        payload: {
+          agentId: agent.userId,
+          presenceStatus: agent.presenceStatus,
+          acceptingConversations: agent.acceptingConversations,
+        },
+      });
+      return { agent, changes };
     });
   }
 
@@ -188,10 +224,20 @@ export class PrismaAgentsRepository implements AgentRepository {
           lastSeenAt: new Date(),
         },
       });
-      return transaction.agentProfile.findUniqueOrThrow({
+      const agent = await transaction.agentProfile.findUniqueOrThrow({
         where: { userId: input.id },
         select: safeAgentSelection,
       });
+      await insertRealtimeOutboxEvent(transaction, {
+        eventName: 'agent.presence_changed',
+        conversationId: null,
+        payload: {
+          agentId: agent.userId,
+          presenceStatus: agent.presenceStatus,
+          acceptingConversations: agent.acceptingConversations,
+        },
+      });
+      return agent;
     });
   }
 }

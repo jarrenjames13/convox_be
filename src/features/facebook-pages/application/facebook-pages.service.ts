@@ -18,6 +18,7 @@ import {
   resolveConversationCutoff,
 } from '../domain/conversation-start-cutoff';
 import { PageCredentialCipher } from '../infrastructure/adapters/page-credential-cipher';
+import { AssignmentsService } from '../../assignments/application/assignments.service';
 
 type RequestContext = {
   actorUserId: string;
@@ -41,6 +42,7 @@ export class FacebookPagesService implements OnModuleInit {
     private readonly credentialCipher: PageCredentialCipher,
     @Inject(FACEBOOK_PAGE_CONNECTION_CHECKER)
     private readonly connectionChecker: FacebookPageConnectionChecker,
+    private readonly assignments: AssignmentsService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -257,6 +259,7 @@ export class FacebookPagesService implements OnModuleInit {
         HttpStatus.CONFLICT,
       );
     }
+    if (input.isActive) await this.assignments.recoverPageBacklog(input.pageId);
     return toConfigurationResponse(result.page);
   }
 
@@ -276,18 +279,20 @@ export class FacebookPagesService implements OnModuleInit {
         HttpStatus.NOT_FOUND,
       );
     }
+    await this.assignments.recoverPageBacklog(input.pageId);
     return { pageId: input.pageId, agentId: input.agentId, isEnabled: true };
   }
 
   async removeAgent(input: Omit<PageAgentInput, 'maxActiveConversations'>) {
-    const removed = await this.repository.removeAgent(input);
-    if (!removed) {
+    const result = await this.repository.removeAgent(input);
+    if (!result.removed) {
       throw new ApplicationException(
         'AGENT_NOT_ASSIGNED_TO_PAGE',
         'The agent is not associated with this Facebook Page.',
         HttpStatus.NOT_FOUND,
       );
     }
+    await this.assignments.recoverAllPageBacklogs();
     return { pageId: input.pageId, agentId: input.agentId, removed: true };
   }
 

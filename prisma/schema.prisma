@@ -111,33 +111,56 @@ enum WebhookReceiptStatus {
   @@map("webhook_receipt_status")
 }
 
+enum ReplyDeadlineState {
+  ACTIVE
+  OVERDUE
+  HANDED_OFF
+  COMPLETED
+  CANCELLED
+
+  @@map("reply_deadline_state")
+}
+
+enum MessageSendAttemptStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  UNKNOWN
+
+  @@map("message_send_attempt_status")
+}
+
 model User {
-  id                    String                   @id @default(uuid()) @db.Uuid
-  username              String                   @unique @db.Citext
-  email                 String?                  @unique @db.Citext
-  firstName             String?                  @map("first_name") @db.VarChar(160)
-  lastName              String?                  @map("last_name") @db.VarChar(160)
-  passwordHash          String                   @map("password_hash") @db.VarChar(255)
-  fullName              String?                  @map("full_name") @db.VarChar(160)
-  preferredName         String?                  @map("preferred_name") @db.VarChar(160)
-  role                  UserRole
-  isActive              Boolean                  @default(true) @map("is_active")
-  mustChangePassword    Boolean                  @default(false) @map("must_change_password")
-  onboardingCompletedAt DateTime?                @map("onboarding_completed_at") @db.Timestamptz(6)
-  sessionVersion        Int                      @default(0) @map("session_version")
-  lastLoginAt           DateTime?                @map("last_login_at") @db.Timestamptz(6)
-  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
-  agentProfile          AgentProfile?
-  assignedConversations Conversation[]           @relation("AssignedAgent")
-  assignmentsFrom       ConversationAssignment[] @relation("AssignmentFrom")
-  assignmentsTo         ConversationAssignment[] @relation("AssignmentTo")
-  assignmentsMade       ConversationAssignment[] @relation("AssignmentActor")
-  messagesSent          Message[]                @relation("MessageSender")
-  refreshTokens         RefreshToken[]
-  facebookIdentities    FacebookIdentity[]
-  auditLogs             AuditLog[]
-  routingStates         RoutingState[]           @relation("RoutingCursorAgent")
+  id                      String                      @id @default(uuid()) @db.Uuid
+  username                String                      @unique @db.Citext
+  email                   String?                     @unique @db.Citext
+  firstName               String?                     @map("first_name") @db.VarChar(160)
+  lastName                String?                     @map("last_name") @db.VarChar(160)
+  passwordHash            String                      @map("password_hash") @db.VarChar(255)
+  fullName                String?                     @map("full_name") @db.VarChar(160)
+  preferredName           String?                     @map("preferred_name") @db.VarChar(160)
+  role                    UserRole
+  isActive                Boolean                     @default(true) @map("is_active")
+  mustChangePassword      Boolean                     @default(false) @map("must_change_password")
+  onboardingCompletedAt   DateTime?                   @map("onboarding_completed_at") @db.Timestamptz(6)
+  sessionVersion          Int                         @default(0) @map("session_version")
+  lastLoginAt             DateTime?                   @map("last_login_at") @db.Timestamptz(6)
+  createdAt               DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  agentProfile            AgentProfile?
+  assignedConversations   Conversation[]              @relation("AssignedAgent")
+  assignmentsFrom         ConversationAssignment[]    @relation("AssignmentFrom")
+  assignmentsTo           ConversationAssignment[]    @relation("AssignmentTo")
+  assignmentsMade         ConversationAssignment[]    @relation("AssignmentActor")
+  messagesSent            Message[]                   @relation("MessageSender")
+  messageSendAttempts     MessageSendAttempt[]        @relation("MessageSendAttemptActor")
+  refreshTokens           RefreshToken[]
+  facebookIdentities      FacebookIdentity[]
+  auditLogs               AuditLog[]
+  routingStates           RoutingState[]              @relation("RoutingCursorAgent")
+  replyDeadlines          ConversationReplyDeadline[] @relation("ReplyDeadlineOwner")
+  conversationReadMarkers ConversationReadMarker[]
 
   @@index([role, isActive])
   @@map("users")
@@ -164,42 +187,44 @@ model FacebookIdentity {
 }
 
 model AgentProfile {
-  userId                 String         @id @map("user_id") @db.Uuid
-  presenceStatus         PresenceStatus @default(OFFLINE) @map("presence_status")
-  acceptingConversations Boolean        @default(false) @map("accepting_conversations")
-  maxActiveConversations Int            @default(10) @map("max_active_conversations")
-  lastSeenAt             DateTime?      @map("last_seen_at") @db.Timestamptz(6)
-  createdAt              DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user                   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                 String                @id @map("user_id") @db.Uuid
+  presenceStatus         PresenceStatus        @default(OFFLINE) @map("presence_status")
+  acceptingConversations Boolean               @default(false) @map("accepting_conversations")
+  maxActiveConversations Int                   @default(10) @map("max_active_conversations")
+  lastSeenAt             DateTime?             @map("last_seen_at") @db.Timestamptz(6)
+  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                   User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   pageMemberships        PageAgent[]
+  inboxPreference        AgentInboxPreference?
 
   @@map("agent_profiles")
 }
 
 model FacebookPage {
-  id                    String                 @id @default(uuid()) @db.Uuid
-  metaPageId            String                 @unique @map("meta_page_id") @db.VarChar(128)
-  name                  String                 @db.VarChar(200)
-  category              String?                @db.VarChar(160)
-  isActive              Boolean                @default(true) @map("is_active")
-  credentialRef         String?                @unique @map("credential_ref") @db.VarChar(128)
-  conversationStartDate DateTime?              @map("conversation_start_date") @db.Date
-  timeZone              String                 @default("Asia/Manila") @map("time_zone") @db.VarChar(64)
-  cutoffAt              DateTime?              @map("cutoff_at") @db.Timestamptz(6)
-  connectionStatus      PageConnectionStatus   @default(UNCHECKED) @map("connection_status")
-  lastConnectionCheckAt DateTime?              @map("last_connection_check_at") @db.Timestamptz(6)
-  lastSyncAt            DateTime?              @map("last_sync_at") @db.Timestamptz(6)
-  liveCutoverAt         DateTime?              @map("live_cutover_at") @db.Timestamptz(6)
-  backfillPending       Boolean                @default(false) @map("backfill_pending")
-  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
-  credential            PageCredential?        @relation(fields: [credentialRef], references: [secretRef], onDelete: SetNull)
+  id                    String                      @id @default(uuid()) @db.Uuid
+  metaPageId            String                      @unique @map("meta_page_id") @db.VarChar(128)
+  name                  String                      @db.VarChar(200)
+  category              String?                     @db.VarChar(160)
+  isActive              Boolean                     @default(true) @map("is_active")
+  credentialRef         String?                     @unique @map("credential_ref") @db.VarChar(128)
+  conversationStartDate DateTime?                   @map("conversation_start_date") @db.Date
+  timeZone              String                      @default("Asia/Manila") @map("time_zone") @db.VarChar(64)
+  cutoffAt              DateTime?                   @map("cutoff_at") @db.Timestamptz(6)
+  connectionStatus      PageConnectionStatus        @default(UNCHECKED) @map("connection_status")
+  lastConnectionCheckAt DateTime?                   @map("last_connection_check_at") @db.Timestamptz(6)
+  lastSyncAt            DateTime?                   @map("last_sync_at") @db.Timestamptz(6)
+  liveCutoverAt         DateTime?                   @map("live_cutover_at") @db.Timestamptz(6)
+  backfillPending       Boolean                     @default(false) @map("backfill_pending")
+  createdAt             DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  credential            PageCredential?             @relation(fields: [credentialRef], references: [secretRef], onDelete: SetNull)
   agents                PageAgent[]
   contacts              Contact[]
   conversations         Conversation[]
   syncRuns              PageSyncRun[]
   conversationSyncs     PageConversationSync[]
+  replyDeadlines        ConversationReplyDeadline[]
   routingState          RoutingState?
 
   @@map("facebook_pages")
@@ -249,29 +274,36 @@ model Contact {
 }
 
 model Conversation {
-  id                 String                   @id @default(uuid()) @db.Uuid
-  pageId             String                   @map("page_id") @db.Uuid
-  contactId          String                   @map("contact_id") @db.Uuid
-  metaConversationId String?                  @map("meta_conversation_id") @db.VarChar(160)
-  assignedAgentId    String?                  @map("assigned_agent_id") @db.Uuid
-  status             ConversationStatus       @default(UNASSIGNED)
-  assignedAt         DateTime?                @map("assigned_at") @db.Timestamptz(6)
-  openedAt           DateTime                 @default(now()) @map("opened_at") @db.Timestamptz(6)
-  firstResponseAt    DateTime?                @map("first_response_at") @db.Timestamptz(6)
-  lastMessageAt      DateTime?                @map("last_message_at") @db.Timestamptz(6)
-  resolvedAt         DateTime?                @map("resolved_at") @db.Timestamptz(6)
-  closedAt           DateTime?                @map("closed_at") @db.Timestamptz(6)
-  createdAt          DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
-  page               FacebookPage             @relation(fields: [pageId], references: [id], onDelete: Cascade)
-  contact            Contact                  @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  assignedAgent      User?                    @relation("AssignedAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  id                 String                      @id @default(uuid()) @db.Uuid
+  pageId             String                      @map("page_id") @db.Uuid
+  contactId          String                      @map("contact_id") @db.Uuid
+  metaConversationId String?                     @map("meta_conversation_id") @db.VarChar(160)
+  assignedAgentId    String?                     @map("assigned_agent_id") @db.Uuid
+  status             ConversationStatus          @default(UNASSIGNED)
+  assignedAt         DateTime?                   @map("assigned_at") @db.Timestamptz(6)
+  assignmentVersion  Int                         @default(0) @map("assignment_version")
+  openedAt           DateTime                    @default(now()) @map("opened_at") @db.Timestamptz(6)
+  lastInboundAt      DateTime?                   @map("last_inbound_at") @db.Timestamptz(6)
+  lastHumanReplyAt   DateTime?                   @map("last_human_reply_at") @db.Timestamptz(6)
+  firstResponseAt    DateTime?                   @map("first_response_at") @db.Timestamptz(6)
+  lastMessageAt      DateTime?                   @map("last_message_at") @db.Timestamptz(6)
+  resolvedAt         DateTime?                   @map("resolved_at") @db.Timestamptz(6)
+  closedAt           DateTime?                   @map("closed_at") @db.Timestamptz(6)
+  createdAt          DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  page               FacebookPage                @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  contact            Contact                     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  assignedAgent      User?                       @relation("AssignedAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
   messages           Message[]
   historySync        PageConversationSync?
   assignments        ConversationAssignment[]
+  replyDeadlines     ConversationReplyDeadline[]
+  sendAttempts       MessageSendAttempt[]
+  readMarkers        ConversationReadMarker[]
 
   @@unique([pageId, metaConversationId])
   @@index([pageId, status, lastMessageAt])
+  @@index([pageId, status, lastInboundAt])
   @@index([assignedAgentId, status, lastMessageAt])
   @@index([contactId, status])
   @@map("conversations")
@@ -345,44 +377,134 @@ model WebhookEventReceipt {
 }
 
 model Message {
-  id             String            @id @default(uuid()) @db.Uuid
-  conversationId String            @map("conversation_id") @db.Uuid
-  metaMessageId  String?           @unique @map("meta_message_id") @db.VarChar(200)
+  id             String              @id @default(uuid()) @db.Uuid
+  conversationId String              @map("conversation_id") @db.Uuid
+  metaMessageId  String?             @unique @map("meta_message_id") @db.VarChar(200)
   direction      MessageDirection
-  senderType     MessageSenderType @map("sender_type")
-  senderId       String?           @map("sender_id") @db.Uuid
-  messageType    MessageType       @default(TEXT) @map("message_type")
-  content        String?           @db.Text
-  metadata       Json?             @db.JsonB
-  sentAt         DateTime          @map("sent_at") @db.Timestamptz(6)
-  deliveredAt    DateTime?         @map("delivered_at") @db.Timestamptz(6)
-  readAt         DateTime?         @map("read_at") @db.Timestamptz(6)
-  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
-  conversation   Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  sender         User?             @relation("MessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  senderType     MessageSenderType   @map("sender_type")
+  senderId       String?             @map("sender_id") @db.Uuid
+  messageType    MessageType         @default(TEXT) @map("message_type")
+  content        String?             @db.Text
+  metadata       Json?               @db.JsonB
+  sentAt         DateTime            @map("sent_at") @db.Timestamptz(6)
+  deliveredAt    DateTime?           @map("delivered_at") @db.Timestamptz(6)
+  readAt         DateTime?           @map("read_at") @db.Timestamptz(6)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  conversation   Conversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User?               @relation("MessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  sendAttempt    MessageSendAttempt?
 
   @@index([conversationId, sentAt, id])
   @@map("messages")
 }
 
 model ConversationAssignment {
-  id               String         @id @default(uuid()) @db.Uuid
-  conversationId   String         @map("conversation_id") @db.Uuid
-  fromAgentId      String?        @map("from_agent_id") @db.Uuid
-  toAgentId        String         @map("to_agent_id") @db.Uuid
-  assignmentType   AssignmentType @map("assignment_type")
-  assignedByUserId String?        @map("assigned_by_user_id") @db.Uuid
-  reason           String?        @db.Text
-  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  conversation     Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  fromAgent        User?          @relation("AssignmentFrom", fields: [fromAgentId], references: [id], onDelete: SetNull)
-  toAgent          User           @relation("AssignmentTo", fields: [toAgentId], references: [id], onDelete: Restrict)
-  assignedBy       User?          @relation("AssignmentActor", fields: [assignedByUserId], references: [id], onDelete: SetNull)
+  id                 String         @id @default(uuid()) @db.Uuid
+  conversationId     String         @map("conversation_id") @db.Uuid
+  fromAgentId        String?        @map("from_agent_id") @db.Uuid
+  toAgentId          String         @map("to_agent_id") @db.Uuid
+  assignmentType     AssignmentType @map("assignment_type")
+  assignedByUserId   String?        @map("assigned_by_user_id") @db.Uuid
+  reason             String?        @db.Text
+  replyWaitStartedAt DateTime?      @map("reply_wait_started_at") @db.Timestamptz(6)
+  replyDeadlineAt    DateTime?      @map("reply_deadline_at") @db.Timestamptz(6)
+  replyHandoffAt     DateTime?      @map("reply_handoff_at") @db.Timestamptz(6)
+  replyTimeoutHours  Int?           @map("reply_timeout_hours")
+  assignmentVersion  Int?           @map("assignment_version")
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  conversation       Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  fromAgent          User?          @relation("AssignmentFrom", fields: [fromAgentId], references: [id], onDelete: SetNull)
+  toAgent            User           @relation("AssignmentTo", fields: [toAgentId], references: [id], onDelete: Restrict)
+  assignedBy         User?          @relation("AssignmentActor", fields: [assignedByUserId], references: [id], onDelete: SetNull)
 
   @@index([conversationId, createdAt])
   @@index([toAgentId, createdAt])
   @@map("conversation_assignments")
+}
+
+model ConversationReplyDeadline {
+  id                  String             @id @default(uuid()) @db.Uuid
+  conversationId      String             @map("conversation_id") @db.Uuid
+  pageId              String             @map("page_id") @db.Uuid
+  currentOwnerAgentId String             @map("current_owner_agent_id") @db.Uuid
+  assignmentVersion   Int                @map("assignment_version")
+  replyWaitStartedAt  DateTime           @map("reply_wait_started_at") @db.Timestamptz(6)
+  replyDeadlineAt     DateTime           @map("reply_deadline_at") @db.Timestamptz(6)
+  replyTimeoutHours   Int                @map("reply_timeout_hours")
+  state               ReplyDeadlineState @default(ACTIVE)
+  attempts            Int                @default(0)
+  actualHandoffAt     DateTime?          @map("actual_handoff_at") @db.Timestamptz(6)
+  completedAt         DateTime?          @map("completed_at") @db.Timestamptz(6)
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  conversation        Conversation       @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  page                FacebookPage       @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  currentOwner        User               @relation("ReplyDeadlineOwner", fields: [currentOwnerAgentId], references: [id], onDelete: Restrict)
+
+  @@index([state, replyDeadlineAt])
+  @@index([pageId, state, replyDeadlineAt])
+  @@index([conversationId, createdAt])
+  @@map("conversation_reply_deadlines")
+}
+
+model ConversationReadMarker {
+  conversationId    String        @map("conversation_id") @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  lastReadMessageId String?       @map("last_read_message_id") @db.Uuid
+  lastReadMessageAt DateTime?     @map("last_read_message_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  conversation      Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([conversationId, userId])
+  @@index([userId, updatedAt])
+  @@map("conversation_read_markers")
+}
+
+model AgentInboxPreference {
+  agentId         String       @id @map("agent_id") @db.Uuid
+  selectedPageIds String[]     @default([]) @map("selected_page_ids") @db.Uuid
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  agent           AgentProfile @relation(fields: [agentId], references: [userId], onDelete: Cascade)
+
+  @@map("agent_inbox_preferences")
+}
+
+model MessageSendAttempt {
+  id             String                   @id @default(uuid()) @db.Uuid
+  conversationId String                   @map("conversation_id") @db.Uuid
+  actorId        String                   @map("actor_id") @db.Uuid
+  requestId      String                   @map("request_id") @db.Uuid
+  content        String                   @db.Text
+  status         MessageSendAttemptStatus @default(PENDING)
+  attempts       Int                      @default(0)
+  leaseVersion   Int                      @default(0) @map("lease_version")
+  errorCode      String?                  @map("error_code") @db.VarChar(120)
+  metaMessageId  String?                  @unique @map("meta_message_id") @db.VarChar(200)
+  messageId      String?                  @unique @map("message_id") @db.Uuid
+  sentAt         DateTime?                @map("sent_at") @db.Timestamptz(6)
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  conversation   Conversation             @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  actor          User                     @relation("MessageSendAttemptActor", fields: [actorId], references: [id], onDelete: Restrict)
+  message        Message?                 @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@unique([conversationId, actorId, requestId])
+  @@index([status, createdAt])
+  @@index([conversationId, createdAt])
+  @@map("message_send_attempts")
+}
+
+model RealtimeEventOutbox {
+  id             BigInt   @id @default(autoincrement())
+  eventName      String   @map("event_name") @db.VarChar(80)
+  conversationId String?  @map("conversation_id") @db.Uuid
+  payload        Json     @db.JsonB
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@index([conversationId, createdAt])
+  @@map("realtime_event_outbox")
 }
 
 model RoutingState {

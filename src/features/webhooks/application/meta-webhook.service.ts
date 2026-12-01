@@ -128,25 +128,32 @@ export function normalizeMetaPayload(
 
   const normalized: NormalizedIncomingMessage[] = [];
   const seen = new Set<string>();
-  for (const entry of body.entry) {
-    if (
-      !isRecord(entry) ||
-      typeof entry.id !== 'string' ||
-      !Array.isArray(entry.messaging)
-    ) {
+  for (const entryValue of body.entry as unknown[]) {
+    if (!isRecord(entryValue)) {
       throw new ApplicationException(
         'INVALID_META_WEBHOOK_PAYLOAD',
         'The Facebook webhook entry is invalid.',
         HttpStatus.BAD_REQUEST,
       );
     }
-    for (const event of entry.messaging) {
-      if (!isRecord(event) || !isRecord(event.message)) continue;
-      const message = event.message;
+    const entry = entryValue;
+    if (typeof entry.id !== 'string' || !Array.isArray(entry.messaging)) {
+      throw new ApplicationException(
+        'INVALID_META_WEBHOOK_PAYLOAD',
+        'The Facebook webhook entry is invalid.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    for (const eventValue of entry.messaging as unknown[]) {
+      if (!isRecord(eventValue)) continue;
+      const event = eventValue;
+      const messageValue = event.message;
+      if (!isRecord(messageValue)) continue;
+      const message = messageValue;
       const sender = isRecord(event.sender) ? event.sender : null;
       const recipient = isRecord(event.recipient) ? event.recipient : null;
       const timestamp = event.timestamp;
-      const isPageMessage = sender?.id === entry.id;
+      const isPageMessage = Boolean(sender && sender.id === entry.id);
       const senderPsid = isPageMessage ? recipient?.id : sender?.id;
       if (
         typeof message.mid !== 'string' ||
@@ -157,12 +164,14 @@ export function normalizeMetaPayload(
       ) {
         continue;
       }
+      const metaMessageId = message.mid;
+      const content = typeof message.text === 'string' ? message.text : null;
       const stamp =
         typeof timestamp === 'number'
           ? new Date(timestamp)
           : new Date(timestamp);
       if (Number.isNaN(stamp.getTime())) continue;
-      const uniqueKey = `${entry.id}:${message.mid}`;
+      const uniqueKey = `${entry.id}:${metaMessageId}`;
       if (seen.has(uniqueKey)) continue;
       seen.add(uniqueKey);
 
@@ -170,14 +179,25 @@ export function normalizeMetaPayload(
         ? sanitizeJson(message.attachments)
         : undefined;
       const messageType = mapMessageType(message);
+      const echoFlag: unknown = message.is_echo;
+      const echoAppId: unknown = message.app_id;
+      const isMetaEcho = Boolean(isPageMessage) && echoFlag === true;
+      const metaAppId =
+        isMetaEcho &&
+        (typeof echoAppId === 'string' ||
+          (typeof echoAppId === 'number' && Number.isSafeInteger(echoAppId)))
+          ? String(echoAppId)
+          : undefined;
       normalized.push({
         pageMetaId: entry.id,
-        metaMessageId: message.mid,
+        metaMessageId,
         senderPsid,
         timestamp: stamp.toISOString(),
         direction: isPageMessage ? 'OUTBOUND' : 'INBOUND',
         senderType: isPageMessage ? 'PAGE' : 'CUSTOMER',
-        content: typeof message.text === 'string' ? message.text : null,
+        ...(isMetaEcho ? { isMetaEcho: true } : {}),
+        ...(metaAppId ? { metaAppId } : {}),
+        content,
         messageType,
         ...(attachments ? { metadata: { attachments } } : {}),
       });

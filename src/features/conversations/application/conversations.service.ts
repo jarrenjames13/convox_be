@@ -4,6 +4,10 @@ import { ApplicationException } from '../../../core/common/application.exception
 import { REALTIME_PUBLISHER } from '../../../core/realtime/realtime-publisher.port';
 import type { RealtimePublisher } from '../../../core/realtime/realtime-publisher.port';
 import type { AuthenticatedUser } from '../../../core/security/current-user.decorator';
+import {
+  Permission,
+  ROLE_PERMISSIONS,
+} from '../../../core/security/permissions';
 import { AssignmentsService } from '../../assignments/application/assignments.service';
 import { MessagesService } from '../../messages/application/messages.service';
 import { CONVERSATIONS_REPOSITORY } from './conversations-repository.port';
@@ -27,14 +31,33 @@ export class ConversationsService {
     const page = Math.max(1, filters.page ?? 1);
     const limit = Math.min(100, Math.max(1, filters.limit ?? 50));
     const search = filters.search?.trim().slice(0, 200);
-    return this.repository.list(user, { ...filters, page, limit, search });
+    const pageIds = filters.pageIds
+      ? [...new Set(filters.pageIds)].slice(0, 100)
+      : undefined;
+    if (
+      filters.overdueOnly &&
+      !ROLE_PERMISSIONS[user.role].has(Permission.ConversationsViewAll)
+    ) {
+      throw new ApplicationException(
+        'CONVERSATION_OVERDUE_FILTER_FORBIDDEN',
+        'Only supervisors can filter the inbox by overdue replies.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    return this.repository.list(user, {
+      ...filters,
+      ...(pageIds ? { pageIds } : {}),
+      page,
+      limit,
+      search,
+    });
   }
 
   async get(
     conversationId: string,
     user: AuthenticatedUser,
   ): Promise<ConversationView> {
-    const conversation = await this.repository.findById(conversationId);
+    const conversation = await this.repository.findById(conversationId, user);
     if (!conversation) {
       throw new ApplicationException(
         'CONVERSATION_NOT_FOUND',
@@ -85,18 +108,6 @@ export class ConversationsService {
       ipAddress: input.ipAddress,
       userAgent: input.userAgent,
     });
-    if (result.status === 'assigned' && result.pageId) {
-      const event = {
-        conversationId: result.conversationId,
-        pageId: result.pageId,
-        assignedAgentId: result.toAgentId,
-        previousAgentId: result.fromAgentId,
-        actorUserId: input.actor.id,
-      };
-      if (result.fromAgentId)
-        await this.realtime.publishConversationReassigned(event);
-      else await this.realtime.publishConversationAssigned(event);
-    }
     return result;
   }
 
@@ -136,13 +147,7 @@ export class ConversationsService {
       case 'updated':
         break;
     }
-    await this.realtime.publishConversationStatusChanged({
-      conversationId: result.conversation.id,
-      pageId: result.conversation.pageId,
-      assignedAgentId: result.conversation.assignedAgentId,
-      actorUserId: input.actor.id,
-      status: result.conversation.status,
-    });
+    await this.realtime.wakeOutboxRelay?.();
     return result.conversation;
   }
 

@@ -13,7 +13,11 @@ export interface ConversationFilters {
   status?: ConversationStatus;
   assignedAgentId?: string;
   pageId?: string;
+  pageIds?: string[];
   search?: string;
+  unreadOnly?: boolean;
+  needsReplyOnly?: boolean;
+  overdueOnly?: boolean;
 }
 
 export interface ConversationView {
@@ -26,6 +30,15 @@ export interface ConversationView {
   openedAt: Date;
   firstResponseAt: Date | null;
   lastMessageAt: Date | null;
+  lastInboundAt: Date | null;
+  lastHumanReplyAt: Date | null;
+  replyWaitStartedAt: Date | null;
+  replyDeadlineAt: Date | null;
+  replyTimeoutHours: number | null;
+  replyDeadlineState: string | null;
+  isReplyOverdue: boolean;
+  needsReply: boolean;
+  isUnread: boolean;
   resolvedAt: Date | null;
   closedAt: Date | null;
   createdAt: Date;
@@ -61,7 +74,10 @@ export interface ConversationsRepository {
     page: number;
     limit: number;
   }>;
-  findById(id: string): Promise<ConversationView | null>;
+  findById(
+    id: string,
+    actor: ConversationActor,
+  ): Promise<ConversationView | null>;
   changeStatus(input: {
     conversationId: string;
     status: ConversationStatus;

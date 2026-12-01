@@ -14,6 +14,9 @@ export interface NormalizedIncomingMessage {
   timestamp: string;
   direction?: 'INBOUND' | 'OUTBOUND';
   senderType?: 'CUSTOMER' | 'PAGE';
+  /** Present only when Meta identifies this as a Page echo from this app. */
+  isMetaEcho?: boolean;
+  metaAppId?: string;
   content: string | null;
   messageType: MessageType;
   metadata?: JsonValue;
@@ -64,16 +67,24 @@ export type IncomingMessageResult =
       conversationId: string;
       pageId: string;
       assignedAgentId: string | null;
+      previousAgentId?: string | null;
       message: {
         id: string;
         direction: 'INBOUND' | 'OUTBOUND';
-        senderType: 'CUSTOMER' | 'PAGE';
+        senderType: 'CUSTOMER' | 'AGENT' | 'PAGE';
         content: string | null;
         messageType: MessageType;
         sentAt: Date;
       };
       createdConversation: boolean;
       assigned: boolean;
+      statusChanged?: boolean;
+      actorUserId?: string;
+      reconciledSend?: boolean;
+      messageEventPersisted?: boolean;
+      conversationCreatedEventPersisted?: boolean;
+      assignmentEventPersisted?: boolean;
+      statusEventPersisted?: boolean;
     };
 
 export interface IncomingMessageRepository {

@@ -2,6 +2,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { QueueModule } from '../../core/queue/queue.module';
 import { WebhooksModule } from '../webhooks/webhooks.module';
+import { AssignmentsModule } from '../assignments/assignments.module';
 import {
   FACEBOOK_PAGE_CONNECTION_CHECKER,
   FACEBOOK_PAGE_CREDENTIAL_PROVIDER,
@@ -23,6 +24,7 @@ import { FacebookPagesController } from './presentation/http/facebook-pages.cont
 @Module({
   imports: [
     QueueModule,
+    AssignmentsModule,
     WebhooksModule,
     BullModule.registerQueue({ name: PAGE_HISTORY_SYNC_QUEUE }),
   ],

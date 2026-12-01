@@ -35,7 +35,12 @@ describe('MetaWebhookService', () => {
               sender: { id: 'page-1' },
               recipient: { id: 'customer-1' },
               timestamp: 1_760_000_000_001,
-              message: { mid: 'echo-1', text: 'Hi', is_echo: true },
+              message: {
+                mid: 'echo-1',
+                text: 'Hi',
+                is_echo: true,
+                app_id: 123456789,
+              },
             },
             {
               sender: { id: 'customer-1' },
@@ -64,6 +69,8 @@ describe('MetaWebhookService', () => {
       metaMessageId: 'echo-1',
       direction: 'OUTBOUND',
       senderType: 'PAGE',
+      isMetaEcho: true,
+      metaAppId: '123456789',
       content: 'Hi',
     });
   });
