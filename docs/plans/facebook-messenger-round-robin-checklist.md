@@ -130,13 +130,13 @@ The requirements source is the workspace [Messenger round-robin plan](../../../d
 
 ## Slice 11 — Follow-up parity work
 
-- [ ] Add outbound media only after the text pipeline stabilizes; validate size, file type/signature, and filename server-side and reuse ownership, audit, send-attempt, and reply-window rules.
-- [ ] Add Page-scoped quick replies, password recovery, and an administrator audit viewer.
-- [ ] Audit session, assignment, send outcome, and Page configuration events with actor/resource IDs while excluding credentials and message bodies from ordinary audit metadata/logs.
-- [ ] Consider bulk account import only after permission, validation, and audit behavior are specified.
-- [ ] Verify attachments, recovery controls, audit permissions, Page scope, and sensitive-data redaction.
+- [x] Add outbound media after the text send pipeline stabilizes; enforce 25 MB, allowlisted MIME/extension/signature matching, safe filenames, multipart part limits, ownership, audit, idempotency, and reply-window rules. Support JPEG, PNG, GIF, MP4, and MP3; PDF and office-document uploads remain disabled.
+- [x] Add Page-scoped quick replies, password recovery, and an administrator audit viewer.
+- [x] Audit session and message-send outcomes with actor/resource IDs; existing assignment and Page-configuration audits remain in place. Redact credentials, file bytes, and message bodies from ordinary audit metadata.
+- [x] Keep bulk account import deferred until permission, validation, and audit behavior are specified.
+- [x] Verify supported attachments, duplicate and uncertain sends, recovery request/reset controls, audit permissions, Page scope, and sensitive-data redaction.
 
-**Status:** Not started. **Tests/results:** pending. **External blockers:** none identified. **Implementation commits:** pending.
+**Status:** Local acceptance complete; live email and Meta delivery remain unverified. **Tests/results:** backend typecheck, lint, build, OpenAPI generation, Prisma validation and deployment (12 migrations, no pending changes), unit tests (30 suites / 162 tests), isolated PostgreSQL integration tests (2 suites / 20 tests), and isolated PostgreSQL/Redis E2E tests (7 suites / 26 tests) passed. E2E used a database-backed signed-in agent session and mocked Messenger sends to verify media persistence, one stored message for duplicate requests, uncertain status without resend, attachment-byte cleanup, Admin audit access, and agent audit denial. Frontend typecheck, lint, and production build passed; browser tests passed (12/12), including Page-scoped quick-reply management and insertion, neutral recovery request/reset flows, and both sidebar hover hints with `Ctrl+Shift+S`. The main frontend chunk is 511.00 kB, above Vite's 500 kB warning threshold. **External blockers:** Resend delivery needs `RESEND_API_KEY`, `PASSWORD_RECOVERY_FROM`, and `PUBLIC_APP_URL`; real email delivery, live Meta media delivery, and staging verification remain open. **Implementation commits:** backend `695c7fd4756bead782f591f87058d43981c0c844`; frontend `85e87bb77dbdbc1173d8c6332e90382e35f5dade`.
 
 ## Slice 12 — Post-web React Native/Expo app, APK releases, and Super Admin update policy
 
