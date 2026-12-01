@@ -122,6 +122,44 @@ describe('AuditViewerService', () => {
     expect(result.items[0].resourceId).toBeNull();
     expect(result.items[0].metadata).toEqual({ result: 'unassigned' });
   });
+
+  it('exposes approved mobile release audit actions while redacting external URLs', async () => {
+    const findUnique = jest.fn();
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        ...auditRecord(firstId, new Date('2026-11-30T09:00:00.000Z'), {
+          platform: 'android',
+          channel: 'production',
+          minimumSupportedBuild: 42,
+          reason: 'Critical security patch is ready.',
+          downloadUrl: 'https://private.example.test/app.apk',
+          externalAccessVerified: true,
+        }),
+        action: 'mobile_update_policy.changed',
+        resourceType: 'mobile_update_policy',
+      },
+    ]);
+    const service = makeService({ findUnique, findMany });
+
+    const result = await service.list({
+      limit: 50,
+      action: 'mobile_update_policy.changed',
+      resourceType: 'mobile_update_policy',
+    });
+
+    expect(result.items[0]).toMatchObject({
+      action: 'mobile_update_policy.changed',
+      resourceType: 'mobile_update_policy',
+      metadata: {
+        platform: 'android',
+        channel: 'production',
+        minimumSupportedBuild: 42,
+        reason: 'Critical security patch is ready.',
+        externalAccessVerified: true,
+      },
+    });
+    expect(result.items[0].metadata).not.toHaveProperty('downloadUrl');
+  });
 });
 
 function makeService(input: { findUnique: jest.Mock; findMany: jest.Mock }) {

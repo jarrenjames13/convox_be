@@ -3681,6 +3681,11 @@
                 "message.sent",
                 "message.send_failed",
                 "message.send_unknown",
+                "mobile_release.draft_created",
+                "mobile_release.verification_rejected",
+                "mobile_release.verified_manually",
+                "mobile_release.published",
+                "mobile_update_policy.changed",
                 "webhook.receipt_replayed"
               ]
             }
@@ -3702,7 +3707,9 @@
                 "message",
                 "message_send_attempt",
                 "password_recovery",
-                "webhook_event_receipt"
+                "webhook_event_receipt",
+                "mobile_release",
+                "mobile_update_policy"
               ]
             }
           }
@@ -4130,6 +4137,594 @@
         "summary": "Disable a Page-scoped quick reply",
         "tags": [
           "quick-replies"
+        ]
+      }
+    },
+    "/api/v1/mobile/update-policy": {
+      "get": {
+        "operationId": "MobileReleasesController_getUpdatePolicy",
+        "parameters": [
+          {
+            "name": "platform",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "android",
+              "type": "string",
+              "enum": [
+                "android"
+              ]
+            }
+          },
+          {
+            "name": "channel",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "production",
+              "type": "string",
+              "enum": [
+                "preview",
+                "production"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileUpdatePolicyResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read the public native app update policy",
+        "tags": [
+          "mobile-releases"
+        ]
+      },
+      "put": {
+        "operationId": "MobileReleasesController_updatePolicy",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMobilePolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "android"
+                      ]
+                    },
+                    "channel": {
+                      "type": "string",
+                      "enum": [
+                        "preview",
+                        "production"
+                      ]
+                    },
+                    "minimumSupportedBuild": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set or roll back the minimum supported native build",
+        "tags": [
+          "mobile-releases"
+        ]
+      }
+    },
+    "/api/v1/mobile/releases": {
+      "get": {
+        "operationId": "MobileReleasesController_listPublished",
+        "parameters": [
+          {
+            "name": "platform",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "android",
+              "type": "string",
+              "enum": [
+                "android"
+              ]
+            }
+          },
+          {
+            "name": "channel",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "production",
+              "type": "string",
+              "enum": [
+                "preview",
+                "production"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MobileReleaseResponseDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List published mobile releases",
+        "tags": [
+          "mobile-releases"
+        ]
+      },
+      "post": {
+        "operationId": "MobileReleasesController_createDraft",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMobileReleaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileReleaseResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an unverified external-link release draft",
+        "tags": [
+          "mobile-releases"
+        ]
+      }
+    },
+    "/api/v1/mobile/releases/manage": {
+      "get": {
+        "operationId": "MobileReleasesController_listManage",
+        "parameters": [
+          {
+            "name": "platform",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "android",
+              "type": "string",
+              "enum": [
+                "android"
+              ]
+            }
+          },
+          {
+            "name": "channel",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "production",
+              "type": "string",
+              "enum": [
+                "preview",
+                "production"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MobileReleaseManagementResponseDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List mobile release drafts and published releases",
+        "tags": [
+          "mobile-releases"
+        ]
+      }
+    },
+    "/api/v1/mobile/releases/{id}/verify": {
+      "post": {
+        "operationId": "MobileReleasesController_verifyDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyMobileReleaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileReleaseResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record a Super Admin manual APK and external-access attestation",
+        "tags": [
+          "mobile-releases"
+        ]
+      }
+    },
+    "/api/v1/mobile/releases/{id}/publish": {
+      "post": {
+        "operationId": "MobileReleasesController_publishDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishMobileReleaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileReleaseResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Publish a manually verified mobile release",
+        "tags": [
+          "mobile-releases"
+        ]
+      }
+    },
+    "/api/v1/mobile/releases/{id}/download": {
+      "get": {
+        "operationId": "MobileReleasesController_download",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirects to the HTTPS APK URL."
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Redirect to a published release download",
+        "tags": [
+          "mobile-releases"
         ]
       }
     }
@@ -7523,6 +8118,411 @@
             "type": "boolean"
           }
         }
+      },
+      "MobileReleaseResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "production"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "buildNumber": {
+            "type": "number"
+          },
+          "releaseNotes": {
+            "type": "string"
+          },
+          "minimumOsVersion": {
+            "type": "object",
+            "nullable": true
+          },
+          "packageName": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "signingCertificateSha256": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PUBLISHED",
+              "RETIRED"
+            ]
+          },
+          "verificationState": {
+            "type": "string",
+            "enum": [
+              "UNVERIFIED",
+              "VERIFIED_MANUAL"
+            ]
+          },
+          "externalAccessVerified": {
+            "type": "boolean"
+          },
+          "verifiedAt": {
+            "type": "object",
+            "nullable": true
+          },
+          "publishedAt": {
+            "type": "object",
+            "nullable": true
+          },
+          "downloadPath": {
+            "type": "object",
+            "nullable": true
+          },
+          "verificationMessage": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "platform",
+          "channel",
+          "version",
+          "buildNumber",
+          "releaseNotes",
+          "packageName",
+          "sha256",
+          "sizeBytes",
+          "signingCertificateSha256",
+          "status",
+          "verificationState",
+          "externalAccessVerified"
+        ]
+      },
+      "MobileUpdatePolicyResponseDto": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "production"
+            ]
+          },
+          "latestRelease": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MobileReleaseResponseDto"
+              }
+            ]
+          },
+          "requiredUpdate": {
+            "type": "boolean"
+          },
+          "minimumSupportedBuild": {
+            "type": "object",
+            "nullable": true
+          },
+          "minimumRelease": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MobileReleaseResponseDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "platform",
+          "channel",
+          "latestRelease",
+          "requiredUpdate",
+          "minimumSupportedBuild",
+          "minimumRelease"
+        ]
+      },
+      "MobileReleaseManagementResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "production"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "buildNumber": {
+            "type": "number"
+          },
+          "releaseNotes": {
+            "type": "string"
+          },
+          "minimumOsVersion": {
+            "type": "object",
+            "nullable": true
+          },
+          "packageName": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "signingCertificateSha256": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PUBLISHED",
+              "RETIRED"
+            ]
+          },
+          "verificationState": {
+            "type": "string",
+            "enum": [
+              "UNVERIFIED",
+              "VERIFIED_MANUAL"
+            ]
+          },
+          "externalAccessVerified": {
+            "type": "boolean"
+          },
+          "verifiedAt": {
+            "type": "object",
+            "nullable": true
+          },
+          "publishedAt": {
+            "type": "object",
+            "nullable": true
+          },
+          "downloadPath": {
+            "type": "object",
+            "nullable": true
+          },
+          "verificationMessage": {
+            "type": "object",
+            "nullable": true
+          },
+          "externalUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Super Admin-only external APK destination."
+          }
+        },
+        "required": [
+          "id",
+          "platform",
+          "channel",
+          "version",
+          "buildNumber",
+          "releaseNotes",
+          "packageName",
+          "sha256",
+          "sizeBytes",
+          "signingCertificateSha256",
+          "status",
+          "verificationState",
+          "externalAccessVerified",
+          "externalUrl"
+        ]
+      },
+      "CreateMobileReleaseDto": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android"
+            ],
+            "example": "android"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "production"
+            ],
+            "example": "production"
+          },
+          "version": {
+            "type": "string",
+            "example": "1.2.0"
+          },
+          "buildNumber": {
+            "type": "number",
+            "example": 42,
+            "minimum": 1
+          },
+          "releaseNotes": {
+            "type": "string",
+            "example": "Bug fixes and stability improvements."
+          },
+          "minimumOsVersion": {
+            "type": "string",
+            "example": "24"
+          },
+          "packageName": {
+            "type": "string",
+            "example": "com.convox.messenger"
+          },
+          "sha256": {
+            "type": "string",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "example": 14320128,
+            "minimum": 1,
+            "maximum": 536870912
+          },
+          "signingCertificateSha256": {
+            "type": "string",
+            "example": "a9e9c2df4a7b5df78a69c790d9bcfc46c6d66c7b1d4b83c3b968c2f6b86fcb1a"
+          },
+          "externalUrl": {
+            "type": "string",
+            "example": "https://downloads.example.com/convox-1.2.0.apk"
+          }
+        },
+        "required": [
+          "platform",
+          "channel",
+          "version",
+          "buildNumber",
+          "releaseNotes",
+          "packageName",
+          "sha256",
+          "sizeBytes",
+          "signingCertificateSha256",
+          "externalUrl"
+        ]
+      },
+      "VerifyMobileReleaseDto": {
+        "type": "object",
+        "properties": {
+          "packageName": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "buildNumber": {
+            "type": "number",
+            "minimum": 1
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 536870912
+          },
+          "signingCertificateSha256": {
+            "type": "string"
+          },
+          "externalAccessVerified": {
+            "type": "boolean",
+            "description": "Super Admin confirms an audience-equivalent installation/download check was completed."
+          }
+        },
+        "required": [
+          "packageName",
+          "version",
+          "buildNumber",
+          "sha256",
+          "sizeBytes",
+          "signingCertificateSha256",
+          "externalAccessVerified"
+        ]
+      },
+      "PublishMobileReleaseDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Ready for the Android production channel."
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "UpdateMobilePolicyDto": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android"
+            ],
+            "example": "android"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "production"
+            ],
+            "example": "production"
+          },
+          "minimumSupportedBuild": {
+            "type": "object",
+            "nullable": true,
+            "example": 42,
+            "description": "Set null to disable a forced update."
+          },
+          "reason": {
+            "type": "string",
+            "example": "The previous build contains a critical authentication defect."
+          }
+        },
+        "required": [
+          "platform",
+          "channel",
+          "minimumSupportedBuild",
+          "reason"
+        ]
       }
     }
   }

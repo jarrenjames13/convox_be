@@ -22,11 +22,15 @@ const SAFE_METADATA_UUID_FIELDS = new Set([
 ]);
 const SAFE_METADATA_STATUS_FIELDS = new Set([
   'assignmentType',
+  'channel',
   'mode',
+  'platform',
   'previousStatus',
   'nextStatus',
   'result',
   'status',
+  'verificationMethod',
+  'verificationState',
 ]);
 const SAFE_REASON_CODES = new Set([
   'REPLY_TIMEOUT',
@@ -36,7 +40,19 @@ const SAFE_REASON_CODES = new Set([
   'NO_ELIGIBLE_AGENT',
   'MANUAL',
 ]);
-const SAFE_METADATA_BOOLEAN_FIELDS = new Set(['isActive', 'isEnabled']);
+const SAFE_METADATA_BOOLEAN_FIELDS = new Set([
+  'externalAccessVerified',
+  'isActive',
+  'isEnabled',
+]);
+const SAFE_METADATA_NUMBER_FIELDS = new Set([
+  'attempt',
+  'buildNumber',
+  'count',
+  'minimumSupportedBuild',
+  'previousMinimumSupportedBuild',
+  'sizeBytes',
+]);
 
 @Injectable()
 export class AuditViewerService {
@@ -126,8 +142,11 @@ export function projectSafeMetadata(
       continue;
     }
     if (key === 'reason') {
-      if (typeof entry === 'string' && SAFE_REASON_CODES.has(entry)) {
-        result.reason = entry;
+      if (
+        isSafeAuditReason(entry) ||
+        (typeof entry === 'string' && SAFE_REASON_CODES.has(entry))
+      ) {
+        result.reason = String(entry).replace(/\s+/g, ' ').trim().slice(0, 500);
       }
       continue;
     }
@@ -135,13 +154,20 @@ export function projectSafeMetadata(
       if (typeof entry === 'boolean') result[key] = entry;
       continue;
     }
-    if (key === 'count' || key === 'attempt') {
+    if (SAFE_METADATA_NUMBER_FIELDS.has(key)) {
       if (
         typeof entry === 'number' &&
         Number.isSafeInteger(entry) &&
-        entry >= 0
+        entry >= 0 &&
+        entry <= 2_147_483_647
       ) {
         result[key] = entry;
+      }
+      continue;
+    }
+    if (key === 'version') {
+      if (typeof entry === 'string' && /^[A-Za-z0-9.+_-]{1,64}$/.test(entry)) {
+        result.version = entry;
       }
       continue;
     }
@@ -156,6 +182,16 @@ export function projectSafeMetadata(
   }
 
   return Object.keys(result).length ? result : null;
+}
+
+function isSafeAuditReason(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= 500 &&
+    /^[A-Za-z0-9 .,'()_:-]{5,500}$/.test(value.trim()) &&
+    !/(?:token|password|secret|api[_-]?key)\s*[:=]/i.test(value) &&
+    !/\b[a-zA-Z0-9]{32,}\b/.test(value)
+  );
 }
 
 function asSafeUuid(value: unknown): string | null {

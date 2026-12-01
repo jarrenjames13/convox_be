@@ -121,6 +121,34 @@ enum ReplyDeadlineState {
   @@map("reply_deadline_state")
 }
 
+enum MobilePlatform {
+  ANDROID
+
+  @@map("mobile_platform")
+}
+
+enum MobileReleaseChannel {
+  PREVIEW
+  PRODUCTION
+
+  @@map("mobile_release_channel")
+}
+
+enum MobileReleaseStatus {
+  DRAFT
+  PUBLISHED
+  RETIRED
+
+  @@map("mobile_release_status")
+}
+
+enum MobileReleaseVerificationState {
+  UNVERIFIED
+  VERIFIED_MANUAL
+
+  @@map("mobile_release_verification_state")
+}
+
 enum MessageSendAttemptStatus {
   PENDING
   SENDING
@@ -159,11 +187,15 @@ model User {
   passwordRecoveryTokens  PasswordRecoveryToken[]
   facebookIdentities      FacebookIdentity[]
   auditLogs               AuditLog[]
-  quickRepliesCreated     PageQuickReply[]           @relation("QuickReplyCreatedBy")
-  quickRepliesUpdated     PageQuickReply[]           @relation("QuickReplyUpdatedBy")
+  quickRepliesCreated     PageQuickReply[]            @relation("QuickReplyCreatedBy")
+  quickRepliesUpdated     PageQuickReply[]            @relation("QuickReplyUpdatedBy")
   routingStates           RoutingState[]              @relation("RoutingCursorAgent")
   replyDeadlines          ConversationReplyDeadline[] @relation("ReplyDeadlineOwner")
   conversationReadMarkers ConversationReadMarker[]
+  mobileReleasesCreated   MobileRelease[]             @relation("MobileReleaseCreator")
+  mobileReleasesVerified  MobileRelease[]             @relation("MobileReleaseVerifier")
+  mobileReleasesPublished MobileRelease[]             @relation("MobileReleasePublisher")
+  mobilePolicyChanges     MobileUpdatePolicy[]        @relation("MobilePolicyChangedBy")
 
   @@index([role, isActive])
   @@map("users")
@@ -276,18 +308,18 @@ model PageAgent {
 }
 
 model PageQuickReply {
-  id                String       @id @default(uuid()) @db.Uuid
-  pageId            String       @map("page_id") @db.Uuid
-  title             String       @db.VarChar(120)
-  content           String       @db.VarChar(2000)
-  isEnabled         Boolean      @default(true) @map("is_enabled")
-  createdByUserId   String?      @map("created_by_user_id") @db.Uuid
-  updatedByUserId   String?      @map("updated_by_user_id") @db.Uuid
-  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
-  page              FacebookPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
-  createdBy         User?        @relation("QuickReplyCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  updatedBy         User?        @relation("QuickReplyUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  id              String       @id @default(uuid()) @db.Uuid
+  pageId          String       @map("page_id") @db.Uuid
+  title           String       @db.VarChar(120)
+  content         String       @db.VarChar(2000)
+  isEnabled       Boolean      @default(true) @map("is_enabled")
+  createdByUserId String?      @map("created_by_user_id") @db.Uuid
+  updatedByUserId String?      @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  page            FacebookPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  createdBy       User?        @relation("QuickReplyCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updatedBy       User?        @relation("QuickReplyUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
 
   @@index([pageId, isEnabled, title])
   @@map("page_quick_replies")
@@ -485,13 +517,14 @@ model ConversationReplyDeadline {
 }
 
 model ConversationReadMarker {
-  conversationId    String        @map("conversation_id") @db.Uuid
-  userId            String        @map("user_id") @db.Uuid
-  lastReadMessageId String?       @map("last_read_message_id") @db.Uuid
-  lastReadMessageAt DateTime?     @map("last_read_message_at") @db.Timestamptz(6)
-  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  conversation      Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId    String       @map("conversation_id") @db.Uuid
+  userId            String       @map("user_id") @db.Uuid
+  lastReadMessageId String?      @map("last_read_message_id") @db.Uuid
+  lastReadMessageAt DateTime?    @map("last_read_message_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@id([conversationId, userId])
   @@index([userId, updatedAt])
   @@map("conversation_read_markers")
@@ -507,30 +540,30 @@ model AgentInboxPreference {
 }
 
 model MessageSendAttempt {
-  id             String                   @id @default(uuid()) @db.Uuid
-  conversationId String                   @map("conversation_id") @db.Uuid
-  actorId        String                   @map("actor_id") @db.Uuid
-  requestId      String                   @map("request_id") @db.Uuid
-  content        String                   @db.Text
-  mediaBytes     Bytes?                   @map("media_bytes") @db.ByteA
-  mediaFileName  String?                  @map("media_file_name") @db.VarChar(255)
-  mediaMimeType  String?                  @map("media_mime_type") @db.VarChar(120)
-  mediaType      String?                  @map("media_type") @db.VarChar(16)
-  mediaSizeBytes Int?                     @map("media_size_bytes")
-  mediaSha256    String?                  @map("media_sha256") @db.VarChar(64)
-  metaAttachmentId String?                @map("meta_attachment_id") @db.VarChar(200)
-  status         MessageSendAttemptStatus @default(PENDING)
-  attempts       Int                      @default(0)
-  leaseVersion   Int                      @default(0) @map("lease_version")
-  errorCode      String?                  @map("error_code") @db.VarChar(120)
-  metaMessageId  String?                  @unique @map("meta_message_id") @db.VarChar(200)
-  messageId      String?                  @unique @map("message_id") @db.Uuid
-  sentAt         DateTime?                @map("sent_at") @db.Timestamptz(6)
-  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
-  conversation   Conversation             @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  actor          User                     @relation("MessageSendAttemptActor", fields: [actorId], references: [id], onDelete: Restrict)
-  message        Message?                 @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  id               String                   @id @default(uuid()) @db.Uuid
+  conversationId   String                   @map("conversation_id") @db.Uuid
+  actorId          String                   @map("actor_id") @db.Uuid
+  requestId        String                   @map("request_id") @db.Uuid
+  content          String                   @db.Text
+  mediaBytes       Bytes?                   @map("media_bytes") @db.ByteA
+  mediaFileName    String?                  @map("media_file_name") @db.VarChar(255)
+  mediaMimeType    String?                  @map("media_mime_type") @db.VarChar(120)
+  mediaType        String?                  @map("media_type") @db.VarChar(16)
+  mediaSizeBytes   Int?                     @map("media_size_bytes")
+  mediaSha256      String?                  @map("media_sha256") @db.VarChar(64)
+  metaAttachmentId String?                  @map("meta_attachment_id") @db.VarChar(200)
+  status           MessageSendAttemptStatus @default(PENDING)
+  attempts         Int                      @default(0)
+  leaseVersion     Int                      @default(0) @map("lease_version")
+  errorCode        String?                  @map("error_code") @db.VarChar(120)
+  metaMessageId    String?                  @unique @map("meta_message_id") @db.VarChar(200)
+  messageId        String?                  @unique @map("message_id") @db.Uuid
+  sentAt           DateTime?                @map("sent_at") @db.Timestamptz(6)
+  createdAt        DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  conversation     Conversation             @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  actor            User                     @relation("MessageSendAttemptActor", fields: [actorId], references: [id], onDelete: Restrict)
+  message          Message?                 @relation(fields: [messageId], references: [id], onDelete: SetNull)
 
   @@unique([conversationId, actorId, requestId])
   @@index([status, createdAt])
@@ -594,4 +627,52 @@ model AuditLog {
   @@index([resourceType, resourceId, createdAt])
   @@index([actorUserId, createdAt])
   @@map("audit_logs")
+}
+
+model MobileRelease {
+  id                       String                         @id @default(uuid()) @db.Uuid
+  platform                 MobilePlatform
+  channel                  MobileReleaseChannel
+  version                  String                         @db.VarChar(64)
+  buildNumber              Int                            @map("build_number")
+  releaseNotes             String                         @default("") @map("release_notes") @db.Text
+  minimumOsVersion         String?                        @map("minimum_os_version") @db.VarChar(64)
+  packageName              String                         @map("package_name") @db.VarChar(255)
+  sha256                   String                         @db.Char(64)
+  sizeBytes                BigInt                         @map("size_bytes")
+  signingCertificateSha256 String                         @map("signing_certificate_sha256") @db.Char(64)
+  externalUrl              String                         @map("external_url") @db.Text
+  status                   MobileReleaseStatus            @default(DRAFT)
+  verificationState        MobileReleaseVerificationState @default(UNVERIFIED) @map("verification_state")
+  externalAccessVerified   Boolean                        @default(false) @map("external_access_verified")
+  verifiedAt               DateTime?                      @map("verified_at") @db.Timestamptz(6)
+  verifiedByUserId         String?                        @map("verified_by_user_id") @db.Uuid
+  publishedAt              DateTime?                      @map("published_at") @db.Timestamptz(6)
+  publishedByUserId        String?                        @map("published_by_user_id") @db.Uuid
+  createdByUserId          String                         @map("created_by_user_id") @db.Uuid
+  createdAt                DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy                User                           @relation("MobileReleaseCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  verifiedBy               User?                          @relation("MobileReleaseVerifier", fields: [verifiedByUserId], references: [id], onDelete: SetNull)
+  publishedBy              User?                          @relation("MobileReleasePublisher", fields: [publishedByUserId], references: [id], onDelete: SetNull)
+  minimumForPolicies       MobileUpdatePolicy[]           @relation("MobilePolicyMinimumRelease")
+
+  @@unique([platform, channel, buildNumber])
+  @@index([platform, channel, status, buildNumber])
+  @@map("mobile_releases")
+}
+
+model MobileUpdatePolicy {
+  platform              MobilePlatform       @map("platform")
+  channel               MobileReleaseChannel @map("channel")
+  minimumSupportedBuild Int?                 @map("minimum_supported_build")
+  minimumReleaseId      String?              @map("minimum_release_id") @db.Uuid
+  reason                String?              @db.VarChar(500)
+  changedByUserId       String?              @map("changed_by_user_id") @db.Uuid
+  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  minimumRelease        MobileRelease?       @relation("MobilePolicyMinimumRelease", fields: [minimumReleaseId], references: [id], onDelete: Restrict)
+  changedBy             User?                @relation("MobilePolicyChangedBy", fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  @@id([platform, channel])
+  @@map("mobile_update_policies")
 }

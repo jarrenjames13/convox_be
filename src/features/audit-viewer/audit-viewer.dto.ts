@@ -37,6 +37,11 @@ export const AUDIT_ACTION_FILTERS = [
   'message.sent',
   'message.send_failed',
   'message.send_unknown',
+  'mobile_release.draft_created',
+  'mobile_release.verification_rejected',
+  'mobile_release.verified_manually',
+  'mobile_release.published',
+  'mobile_update_policy.changed',
   'webhook.receipt_replayed',
 ] as const;
 
@@ -52,6 +57,8 @@ export const AUDIT_RESOURCE_TYPE_FILTERS = [
   'message_send_attempt',
   'password_recovery',
   'webhook_event_receipt',
+  'mobile_release',
+  'mobile_update_policy',
 ] as const;
 
 export class AuditLogListQueryDto {

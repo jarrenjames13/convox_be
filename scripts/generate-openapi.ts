@@ -39,6 +39,9 @@ import { PasswordRecoveryController } from '../src/features/password-recovery/pr
 import { PasswordRecoveryService } from '../src/features/password-recovery/application/password-recovery.service';
 import { QuickRepliesController } from '../src/features/quick-replies/presentation/http/quick-replies.controller';
 import { QuickRepliesService } from '../src/features/quick-replies/application/quick-replies.service';
+import { MobileReleasesController } from '../src/features/mobile-releases/mobile-releases.controller';
+import { MobileReleasesService } from '../src/features/mobile-releases/mobile-releases.service';
+import { AuditLogService } from '../src/features/audit/audit-log.service';
 
 @Module({
   controllers: [
@@ -57,6 +60,7 @@ import { QuickRepliesService } from '../src/features/quick-replies/application/q
     AuditViewerController,
     PasswordRecoveryController,
     QuickRepliesController,
+    MobileReleasesController,
   ],
   providers: [
     { provide: AuthService, useValue: {} },
@@ -80,6 +84,8 @@ import { QuickRepliesService } from '../src/features/quick-replies/application/q
     { provide: AuditViewerService, useValue: {} },
     { provide: PasswordRecoveryService, useValue: {} },
     { provide: QuickRepliesService, useValue: {} },
+    { provide: MobileReleasesService, useValue: {} },
+    { provide: AuditLogService, useValue: {} },
   ],
 })
 class OpenApiGenerationModule {}

@@ -24,6 +24,7 @@ import { BootstrapModule } from './features/bootstrap/bootstrap.module';
 import { AuditViewerModule } from './features/audit-viewer/audit-viewer.module';
 import { PasswordRecoveryModule } from './features/password-recovery/password-recovery.module';
 import { QuickRepliesModule } from './features/quick-replies/quick-replies.module';
+import { MobileReleasesModule } from './features/mobile-releases/mobile-releases.module';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { QuickRepliesModule } from './features/quick-replies/quick-replies.modul
     AuditViewerModule,
     PasswordRecoveryModule,
     QuickRepliesModule,
+    MobileReleasesModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
