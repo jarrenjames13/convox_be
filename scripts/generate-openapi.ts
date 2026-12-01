@@ -5,9 +5,11 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AgentsService } from '../src/features/agents/application/agents.service';
+import { AgentInboxService } from '../src/features/agents/inbox/agent-inbox.service';
 import { AnalyticsService } from '../src/features/analytics/application/analytics.service';
 import { AuthService } from '../src/features/auth/application/auth.service';
 import { FacebookOAuthService } from '../src/features/auth/application/facebook-oauth.service';
+import { ReplyAttemptService } from '../src/features/messages/application/reply-attempt.service';
 import { BootstrapService } from '../src/features/bootstrap/application/bootstrap.service';
 import { ConversationsService } from '../src/features/conversations/application/conversations.service';
 import { FacebookPagesService } from '../src/features/facebook-pages/application/facebook-pages.service';
@@ -16,6 +18,7 @@ import { MetaWebhookService } from '../src/features/webhooks/application/meta-we
 import { WebhookReceiptReviewService } from '../src/features/webhooks/application/webhook-receipt-review.service';
 import { UsersService } from '../src/features/users/application/users.service';
 import { AgentsController } from '../src/features/agents/presentation/http/agents.controller';
+import { AgentInboxController } from '../src/features/agents/inbox/agent-inbox.controller';
 import { AnalyticsController } from '../src/features/analytics/presentation/http/analytics.controller';
 import { AuthController } from '../src/features/auth/presentation/http/auth.controller';
 import { FacebookOAuthController } from '../src/features/auth/presentation/http/facebook-oauth.controller';
@@ -38,6 +41,7 @@ import { RedisService } from '../src/core/redis/redis.service';
     FacebookOAuthController,
     BootstrapController,
     AgentsController,
+    AgentInboxController,
     FacebookPagesController,
     WebhookReceiptReviewController,
     ConversationsController,
@@ -50,9 +54,11 @@ import { RedisService } from '../src/core/redis/redis.service';
     { provide: FacebookOAuthService, useValue: {} },
     { provide: BootstrapService, useValue: {} },
     { provide: AgentsService, useValue: {} },
+    { provide: AgentInboxService, useValue: {} },
     { provide: FacebookPagesService, useValue: {} },
     { provide: PageHistorySyncService, useValue: {} },
     { provide: ConversationsService, useValue: {} },
+    { provide: ReplyAttemptService, useValue: {} },
     { provide: UsersService, useValue: {} },
     { provide: AnalyticsService, useValue: {} },
     { provide: MetaWebhookService, useValue: {} },

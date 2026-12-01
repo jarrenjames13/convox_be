@@ -78,18 +78,10 @@ export class ConversationsService {
     await this.get(conversationId, user);
     return this.messages.list(
       conversationId,
+      user,
       before,
       Math.min(100, Math.max(1, limit)),
     );
-  }
-
-  async sendText(
-    conversationId: string,
-    text: string,
-    user: AuthenticatedUser,
-  ) {
-    await this.get(conversationId, user);
-    return this.messages.sendText({ conversationId, text, user });
   }
 
   async assign(input: {

@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -27,6 +29,7 @@ import {
 } from '../../../../core/security/permissions';
 import { PermissionsGuard } from '../../../../core/security/permissions.guard';
 import { ConversationsService } from '../../application/conversations.service';
+import { ReplyAttemptService } from '../../../messages/application/reply-attempt.service';
 import {
   AssignConversationDto,
   ChangeConversationStatusDto,
@@ -39,6 +42,8 @@ import {
   ConversationDetailResponseDto,
   ConversationListResponseDto,
   ConversationMessageListResponseDto,
+  MessageSendAttemptEnvelopeResponseDto,
+  ReplyEligibilityResponseDto,
   SendConversationMessageResponseDto,
 } from './dto/conversation-response.dto';
 
@@ -47,7 +52,10 @@ import {
 @UseGuards(JwtAuthGuard)
 @Controller('v1/conversations')
 export class ConversationsController {
-  constructor(private readonly conversations: ConversationsService) {}
+  constructor(
+    private readonly conversations: ConversationsService,
+    private readonly replyAttempts: ReplyAttemptService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'List conversations visible to the current user' })
@@ -78,8 +86,9 @@ export class ConversationsController {
   }
 
   @Post(':id/messages')
-  @ApiOperation({ summary: 'Send a Messenger text reply' })
-  @ApiResponse({ status: 201, type: SendConversationMessageResponseDto })
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({ summary: 'Queue an idempotent Messenger text reply' })
+  @ApiResponse({ status: 202, type: SendConversationMessageResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
   @ApiResponse({ status: 403, type: ApiErrorResponseDto })
@@ -92,7 +101,39 @@ export class ConversationsController {
     @Body() dto: SendMessageDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.conversations.sendText(id, dto.text, user);
+    return this.replyAttempts.createAttempt({
+      conversationId: id,
+      text: dto.text,
+      requestId: dto.requestId,
+      actor: user,
+    });
+  }
+
+  @Get(':id/reply-eligibility')
+  @ApiOperation({ summary: 'Read server-derived Messenger reply eligibility' })
+  @ApiResponse({ status: 200, type: ReplyEligibilityResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  replyEligibility(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.replyAttempts.replyEligibility(id, user);
+  }
+
+  @Get(':id/message-attempts/:requestId')
+  @ApiOperation({ summary: 'Read an idempotent reply send attempt' })
+  @ApiResponse({ status: 200, type: MessageSendAttemptEnvelopeResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  getMessageAttempt(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.replyAttempts.getAttempt(id, requestId, user);
   }
 
   @Post(':id/assign')

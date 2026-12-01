@@ -279,14 +279,25 @@ describe('Messenger API workflow (E2E)', () => {
     const assignedAgent =
       conversation.assignedAgentId === agentA.id ? agentA : agentB;
     const previousAgent = assignedAgent.id === agentA.id ? agentB : agentA;
+    const replyRequestId = randomUUID();
     axiosSpy = jest.spyOn(axios, 'post').mockResolvedValue({
       data: { recipient_id: customerPsid, message_id: `meta-out-${suffix}` },
     });
-    await appRequest()
+    const replyResponse = await appRequest()
       .post(`/api/v1/conversations/${conversationId}/messages`)
       .set(bearer(assignedAgent.accessToken))
-      .send({ text: 'Reply from agent' })
-      .expect(201);
+      .send({ text: 'Reply from agent', requestId: replyRequestId })
+      .expect(202);
+    expect(
+      body<{ attempt: { requestId: string; status: string } }>(replyResponse)
+        .attempt,
+    ).toMatchObject({ requestId: replyRequestId, status: 'PENDING' });
+    const replyAttempt = await waitForReplyAttempt(
+      conversationId,
+      replyRequestId,
+      assignedAgent.accessToken,
+    );
+    expect(replyAttempt.status).toBe('SENT');
     expect(axiosSpy).toHaveBeenCalledWith(
       expect.stringContaining(`/${pageMetaId}/messages`),
       expect.objectContaining({ messaging_type: 'RESPONSE' }),
@@ -294,6 +305,15 @@ describe('Messenger API workflow (E2E)', () => {
         params: { access_token: 'fake-development-page-token' },
       }),
     );
+    expect(
+      await prisma.message.count({
+        where: {
+          conversationId,
+          direction: 'OUTBOUND',
+          metaMessageId: `meta-out-${suffix}`,
+        },
+      }),
+    ).toBe(1);
 
     await appRequest()
       .post(`/api/v1/conversations/${conversationId}/assign`)
@@ -534,6 +554,25 @@ describe('Messenger API workflow (E2E)', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     throw new Error('The incoming Messenger job was not processed.');
+  }
+
+  async function waitForReplyAttempt(
+    targetConversationId: string,
+    requestId: string,
+    accessToken: string,
+  ): Promise<{ status: string }> {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const response = await appRequest()
+        .get(
+          `/api/v1/conversations/${targetConversationId}/message-attempts/${requestId}`,
+        )
+        .set(bearer(accessToken))
+        .expect(200);
+      const value = body<{ attempt: { status: string } }>(response).attempt;
+      if (value.status !== 'PENDING') return value;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error('The reply send attempt did not reach a terminal state.');
   }
 });
 

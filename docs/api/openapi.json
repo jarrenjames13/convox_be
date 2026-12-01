@@ -1030,6 +1030,184 @@
         ]
       }
     },
+    "/api/v1/agents/me/inbox-pages": {
+      "get": {
+        "operationId": "AgentInboxController_getPages",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInboxPagesResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List assigned Pages and saved inbox selection",
+        "tags": [
+          "agent-inbox"
+        ]
+      },
+      "put": {
+        "operationId": "AgentInboxController_updatePages",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAgentInboxPagesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInboxPagesResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save the current agent inbox Page selection",
+        "tags": [
+          "agent-inbox"
+        ]
+      }
+    },
+    "/api/v1/conversations/{id}/read": {
+      "post": {
+        "operationId": "AgentInboxController_markRead",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationReadMarkerResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark the newest visible message as read",
+        "tags": [
+          "agent-inbox"
+        ]
+      }
+    },
     "/api/v1/pages": {
       "get": {
         "operationId": "FacebookPagesController_list",
@@ -2165,6 +2343,43 @@
             }
           },
           {
+            "name": "pageIds",
+            "required": false,
+            "in": "query",
+            "description": "Repeat the query parameter to filter by multiple Pages.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "unreadOnly",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "needsReplyOnly",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "overdueOnly",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "search",
             "required": false,
             "in": "query",
@@ -2359,7 +2574,7 @@
           }
         },
         "responses": {
-          "201": {
+          "202": {
             "description": "",
             "content": {
               "application/json": {
@@ -2445,7 +2660,147 @@
             "bearer": []
           }
         ],
-        "summary": "Send a Messenger text reply",
+        "summary": "Queue an idempotent Messenger text reply",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/api/v1/conversations/{id}/reply-eligibility": {
+      "get": {
+        "operationId": "ConversationsController_replyEligibility",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyEligibilityResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read server-derived Messenger reply eligibility",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/api/v1/conversations/{id}/message-attempts/{requestId}": {
+      "get": {
+        "operationId": "ConversationsController_getMessageAttempt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageSendAttemptEnvelopeResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read an idempotent reply send attempt",
         "tags": [
           "conversations"
         ]
@@ -3449,6 +3804,89 @@
           "isActive"
         ]
       },
+      "AgentInboxPageResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unreadCount": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "unreadCount"
+        ]
+      },
+      "AgentInboxPagesResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentInboxPageResponseDto"
+            }
+          },
+          "selectedPageIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "selectedPageIds"
+        ]
+      },
+      "UpdateAgentInboxPagesDto": {
+        "type": "object",
+        "properties": {
+          "selectedPageIds": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "selectedPageIds"
+        ]
+      },
+      "ConversationReadMarkerResponseDto": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastReadMessageId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "lastReadMessageAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "conversationId",
+          "lastReadMessageId",
+          "lastReadMessageAt"
+        ]
+      },
       "FacebookPageSummaryResponseDto": {
         "type": "object",
         "properties": {
@@ -4205,6 +4643,50 @@
             "format": "date-time",
             "nullable": true
           },
+          "lastInboundAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastHumanReplyAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "needsReply": {
+            "type": "boolean"
+          },
+          "isUnread": {
+            "type": "boolean"
+          },
+          "replyWaitStartedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "replyDeadlineAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "replyTimeoutHours": {
+            "type": "number",
+            "nullable": true
+          },
+          "replyDeadlineState": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "OVERDUE",
+              "HANDED_OFF",
+              "COMPLETED",
+              "CANCELLED"
+            ],
+            "nullable": true
+          },
+          "isReplyOverdue": {
+            "type": "boolean"
+          },
           "openedAt": {
             "type": "string",
             "format": "date-time"
@@ -4267,6 +4749,15 @@
           "assignedAgentId",
           "status",
           "assignedAt",
+          "lastInboundAt",
+          "lastHumanReplyAt",
+          "needsReply",
+          "isUnread",
+          "replyWaitStartedAt",
+          "replyDeadlineAt",
+          "replyTimeoutHours",
+          "replyDeadlineState",
+          "isReplyOverdue",
           "openedAt",
           "firstResponseAt",
           "lastMessageAt",
@@ -4421,6 +4912,10 @@
       "SendMessageDto": {
         "type": "object",
         "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "text": {
             "type": "string",
             "example": "Hello, how can I help you?",
@@ -4428,18 +4923,110 @@
           }
         },
         "required": [
+          "requestId",
           "text"
+        ]
+      },
+      "MessageSendAttemptResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SENT",
+              "FAILED",
+              "UNKNOWN"
+            ]
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConversationMessageResponseDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "requestId",
+          "status",
+          "errorCode",
+          "sentAt",
+          "createdAt",
+          "updatedAt",
+          "message"
         ]
       },
       "SendConversationMessageResponseDto": {
         "type": "object",
         "properties": {
-          "message": {
-            "$ref": "#/components/schemas/ConversationMessageResponseDto"
+          "attempt": {
+            "$ref": "#/components/schemas/MessageSendAttemptResponseDto"
           }
         },
         "required": [
-          "message"
+          "attempt"
+        ]
+      },
+      "ReplyEligibilityResponseDto": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "allowed",
+          "reason",
+          "expiresAt"
+        ]
+      },
+      "MessageSendAttemptEnvelopeResponseDto": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/MessageSendAttemptResponseDto"
+          }
+        },
+        "required": [
+          "attempt"
         ]
       },
       "AssignConversationDto": {
@@ -4659,6 +5246,50 @@
             "format": "date-time",
             "nullable": true
           },
+          "lastInboundAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastHumanReplyAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "needsReply": {
+            "type": "boolean"
+          },
+          "isUnread": {
+            "type": "boolean"
+          },
+          "replyWaitStartedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "replyDeadlineAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "replyTimeoutHours": {
+            "type": "number",
+            "nullable": true
+          },
+          "replyDeadlineState": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "OVERDUE",
+              "HANDED_OFF",
+              "COMPLETED",
+              "CANCELLED"
+            ],
+            "nullable": true
+          },
+          "isReplyOverdue": {
+            "type": "boolean"
+          },
           "openedAt": {
             "type": "string",
             "format": "date-time"
@@ -4721,6 +5352,15 @@
           "assignedAgentId",
           "status",
           "assignedAt",
+          "lastInboundAt",
+          "lastHumanReplyAt",
+          "needsReply",
+          "isUnread",
+          "replyWaitStartedAt",
+          "replyDeadlineAt",
+          "replyTimeoutHours",
+          "replyDeadlineState",
+          "isReplyOverdue",
           "openedAt",
           "firstResponseAt",
           "lastMessageAt",

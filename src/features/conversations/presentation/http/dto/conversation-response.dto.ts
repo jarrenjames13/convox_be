@@ -77,6 +77,37 @@ export class ConversationBaseResponseDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   assignedAt!: Date | null;
 
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  lastInboundAt!: Date | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  lastHumanReplyAt!: Date | null;
+
+  @ApiProperty({ type: Boolean })
+  needsReply!: boolean;
+
+  @ApiProperty({ type: Boolean })
+  isUnread!: boolean;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  replyWaitStartedAt!: Date | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  replyDeadlineAt!: Date | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  replyTimeoutHours!: number | null;
+
+  @ApiProperty({
+    enum: ['ACTIVE', 'OVERDUE', 'HANDED_OFF', 'COMPLETED', 'CANCELLED'],
+    nullable: true,
+  })
+  replyDeadlineState!:
+    'ACTIVE' | 'OVERDUE' | 'HANDED_OFF' | 'COMPLETED' | 'CANCELLED' | null;
+
+  @ApiProperty({ type: Boolean })
+  isReplyOverdue!: boolean;
+
   @ApiProperty({ type: String, format: 'date-time' })
   openedAt!: Date;
 
@@ -221,9 +252,51 @@ export class ConversationMessageListResponseDto {
   nextCursor!: string | null;
 }
 
+export class MessageSendAttemptResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  requestId!: string;
+
+  @ApiProperty({ enum: ['PENDING', 'SENT', 'FAILED', 'UNKNOWN'] })
+  status!: 'PENDING' | 'SENT' | 'FAILED' | 'UNKNOWN';
+
+  @ApiProperty({ type: String, nullable: true })
+  errorCode!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  sentAt!: Date | null;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  createdAt!: Date;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  updatedAt!: Date;
+
+  @ApiProperty({ type: ConversationMessageResponseDto, nullable: true })
+  message!: ConversationMessageResponseDto | null;
+}
+
+export class MessageSendAttemptEnvelopeResponseDto {
+  @ApiProperty({ type: MessageSendAttemptResponseDto })
+  attempt!: MessageSendAttemptResponseDto;
+}
+
 export class SendConversationMessageResponseDto {
-  @ApiProperty({ type: ConversationMessageResponseDto })
-  message!: ConversationMessageResponseDto;
+  @ApiProperty({ type: MessageSendAttemptResponseDto })
+  attempt!: MessageSendAttemptResponseDto;
+}
+
+export class ReplyEligibilityResponseDto {
+  @ApiProperty()
+  allowed!: boolean;
+
+  @ApiProperty({ type: String, nullable: true })
+  reason!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  expiresAt!: Date | null;
 }
 
 export class AssignmentOutcomeResponseDto {
