@@ -84,26 +84,28 @@ The requirements source is the workspace [Messenger round-robin plan](../../../d
 
 ## Slice 7 — Page-scoped round robin, membership revocation, and configurable timeout handoffs
 
-- [ ] Preserve one active conversation per Page/contact, independent Page cursors, atomic assignment history, deterministic locks, and cursor movement only on successful automatic assignment.
-- [ ] Require enabled Page membership, active/accepting status, fresh online presence, and capacity; enforce global and Page-specific workload limits under concurrency.
-- [ ] Reuse eligibility for initial assignment, backlog recovery, reopen, and timeout handoff; keep work unassigned and supervisor-visible when no agent qualifies.
-- [ ] Requeue open work on membership removal or account disablement and immediately revoke the former assignee's access.
-- [ ] Add a configurable unanswered timeout defaulting to 24 hours (allow 168 hours), durable per-conversation deadlines, restart-safe worker retries, and one replacement assignment at the saved deadline.
-- [ ] Preserve the original deadline across settings changes, cancel/reschedule correctly on eligible replies or access changes, and keep manual transfer as a separately audited action.
-- [ ] Verify concurrent arrivals, independent Page cursors, membership exclusions, multiple conversations/capacity, no replacement, replies racing the worker, late customer messages, restart recovery, and API/socket access loss.
+- [x] Preserve one active conversation per Page/contact, independent Page cursors, atomic assignment history, deterministic locks, and cursor movement only on successful automatic assignment.
+- [x] Require enabled Page membership, active/accepting status, fresh online presence, and capacity; enforce global and Page-specific workload limits under concurrency.
+- [x] Reuse eligibility for initial assignment, backlog recovery, reopen, and timeout handoff; keep work unassigned and supervisor-visible when no agent qualifies.
+- [x] Requeue open work on membership removal or account disablement and immediately revoke the former assignee's access.
+- [x] Add a configurable unanswered timeout defaulting to 24 hours (allow 168 hours), durable per-conversation deadlines, restart-safe worker retries, and one replacement assignment at the saved deadline.
+- [x] Preserve the original deadline across later inbound messages and keep manual transfer as a separately audited action; eligible replies and access changes cancel or replace deadlines transactionally.
+- [x] Verify concurrent arrivals, independent Page cursors, membership exclusions, capacity limits, no replacement and later retry, repeated handoff idempotency, deadline preservation, reply/send races, and API/socket access loss.
+- [ ] Exercise timeout recovery across an actual process restart and reconfiguration while a deadline is pending in staging.
 
-**Status:** Not started. **Tests/results:** pending. **External blockers:** isolated PostgreSQL/Redis services required for integration and worker checks. **Implementation commits:** pending.
+**Status:** Implementation complete; local acceptance passed. **Tests/results:** backend typecheck, lint, unit tests (20 suites / 109 tests), build, Prisma validation, OpenAPI generation, isolated migration deployment (10 migrations), PostgreSQL integration (1 suite / 17 tests), and E2E (6 suites / 24 tests) passed. Tests cover simultaneous arrivals and cursor isolation, no eligible candidate, reopen, freshness and both capacity ceilings, Page membership requeue/revocation, default and 168-hour configuration bounds, saved deadlines across late inbound messages, one handoff, no-replacement retry, and socket/API denial after access loss. The repeatable worker is durable, but a process restart with a due deadline has not been run. **External blockers:** staging restart/roll-forward behavior and live Meta remain open. **Implementation commits:** backend `2cc1a4a79d15c1547e8f18eed8a2f6f670c27242`; frontend assigned-Page checklist is in shared Slice 7/8 commit `44df0de3f4b660eb87631bc113806bc6a5fbb97c`.
 
 ## Slice 8 — Reliable replies, realtime updates, and immediate access revocation
 
-- [ ] Separate Meta sends from database transactions using durable, idempotent send attempts and reconciliation of unknown outcomes; never silently resend an ambiguous send.
-- [ ] Expose server-derived reply eligibility, enforce the standard and approved Human Agent windows independently from assignment timeout, and dispatch only while the sender still owns the conversation.
-- [ ] Persist read state and server-derived needs-reply state; add inbox unread/needs-reply filters and waiting-time display where supported.
-- [ ] Publish assignment, message, status, and presence events through a durable outbox and cross-instance delivery; authorize audiences at delivery and evict former owners after transfer.
-- [ ] Refresh on reconnect and use bounded polling when sockets are unavailable; purge user-scoped data on sign-out or access loss.
-- [ ] Verify duplicate browser requests, transfer/send races, eligible and expired windows, cross-instance delivery, reconnect recovery, and former-owner HTTP/socket denial.
+- [x] Separate Meta sends from database transactions using durable, idempotent send attempts and reconciliation of unknown outcomes; never silently resend an ambiguous send.
+- [x] Expose server-derived reply eligibility, enforce the standard reply window independently from assignment timeout, and dispatch only while the sender still owns the conversation.
+- [x] Persist read state and server-derived needs-reply state; add inbox unread/needs-reply filters and waiting-time display where supported.
+- [x] Publish assignment, message, status, and presence events through a durable outbox and cross-instance delivery; authorize audiences at delivery and evict former owners after transfer.
+- [x] Refresh the session on browser reload, refresh inbox state on reconnect, use bounded polling when sockets are unavailable, and clear user-scoped data on sign-out or access loss.
+- [x] Verify duplicate request IDs, unknown outcomes without resend, expired reply windows, pending-send expiry, cross-instance delivery, stored-message uniqueness, and former-owner HTTP/socket denial.
+- [ ] Verify the approved Human Agent window and reconnect/queue-recovery browser flows against staging.
 
-**Status:** Not started. **Tests/results:** pending. **External blockers:** approved Human Agent permissions and cross-instance infrastructure need staging verification. **Implementation commits:** pending.
+**Status:** Implementation complete; local acceptance passed. **Tests/results:** backend checks listed under Slice 7 passed; frontend typecheck, lint, and production build passed. PostgreSQL E2E tests verify duplicate request IDs create one attempt, sends outside the standard 24-hour window are blocked server-side, a pending send fails if the window expires before dispatch, ambiguous outcomes remain `UNKNOWN` without automatic retry, and former owners lose API/socket access after a transfer. Cross-instance outbox E2E passed (1/1). Browser acceptance used a signed-in agent backed by isolated PostgreSQL and a mocked Messenger client: session and draft survived a full reload, the composer showed “Replying as Convox Browser Acceptance Page,” and the sent reply appeared once in the stored thread. **External blockers:** Meta Human Agent policy and two-instance staging/reconnect checks remain open. **Implementation commits:** backend `74616597e37f2455d0b76d3f889c5af2fdbcd9f6`; frontend shared Slice 7/8 commit `44df0de3f4b660eb87631bc113806bc6a5fbb97c`.
 
 ## Slice 9 — Dashboard, Page Telemetry, and filtered Agent Handoffs report
 
