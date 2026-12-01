@@ -130,6 +130,21 @@ export class SendMessageDto {
   text!: string;
 }
 
+export class SendMediaMessageDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  requestId!: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @Transform((params: { value: unknown }) =>
+    typeof params.value === 'string' ? params.value.trim() : params.value,
+  )
+  @IsString()
+  @MaxLength(2000)
+  text?: string;
+}
+
 export class AssignConversationDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()

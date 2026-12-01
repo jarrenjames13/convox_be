@@ -34,6 +34,21 @@ const originalTimeoutHours = process.env.CONVERSATION_AUTO_REASSIGN_AFTER_HOURS;
 const userIds: string[] = [];
 const sockets: Socket[] = [];
 let messageIdCounter = 0;
+const fakeMediaUpload = jest.fn(
+  (
+    input: Parameters<NonNullable<MessengerClient['uploadMediaAttachment']>>[0],
+  ) =>
+    Promise.resolve({
+      attachmentId: `slice10-media-attachment-${suffix}-${input.type}`,
+    }),
+);
+const fakeMediaSend = jest.fn(
+  (input: Parameters<NonNullable<MessengerClient['sendMediaAttachment']>>[0]) =>
+    Promise.resolve({
+      recipientId: input.recipientPsid,
+      messageId: `slice10-media-${suffix}-${++messageIdCounter}`,
+    }),
+);
 
 const fakeMessenger: jest.Mocked<MessengerClient> = {
   sendTextMessage: jest.fn(({ recipientPsid }) =>
@@ -42,6 +57,8 @@ const fakeMessenger: jest.Mocked<MessengerClient> = {
       messageId: `slice10-meta-${suffix}-${++messageIdCounter}`,
     }),
   ),
+  uploadMediaAttachment: fakeMediaUpload,
+  sendMediaAttachment: fakeMediaSend,
 };
 
 type Session = {
@@ -584,6 +601,189 @@ describe('Slice 10 assigned inbox lifecycle and recovery (E2E)', () => {
         })
       ).items.map((item) => item.id),
     ).not.toContain(conversationId);
+  });
+
+  it('sends a supported media attachment once and stores only safe message metadata', async () => {
+    const requestId = randomUUID();
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+    const firstResponse = await appRequest()
+      .post(`/api/v1/conversations/${secondConversationId}/media`)
+      .set(bearer(agentB.accessToken))
+      .field('requestId', requestId)
+      .attach('file', png, {
+        filename: 'support-image.png',
+        contentType: 'image/png',
+      })
+      .expect(202);
+    const firstAttempt = (firstResponse.body as AttemptResponse).attempt;
+    const sent = await waitForAttemptStatus(
+      secondConversationId,
+      requestId,
+      agentB.accessToken,
+      'SENT',
+    );
+    expect(sent.message?.id).toBeTruthy();
+
+    const duplicateResponse = await appRequest()
+      .post(`/api/v1/conversations/${secondConversationId}/media`)
+      .set(bearer(agentB.accessToken))
+      .field('requestId', requestId)
+      .attach('file', png, {
+        filename: 'support-image.png',
+        contentType: 'image/png',
+      })
+      .expect(202);
+    expect((duplicateResponse.body as AttemptResponse).attempt.id).toBe(
+      firstAttempt.id,
+    );
+    const uploadCalls = fakeMediaUpload.mock.calls;
+    const mediaSendCalls = fakeMediaSend.mock.calls;
+    expect(uploadCalls).toHaveLength(1);
+    expect(mediaSendCalls).toHaveLength(1);
+    expect(uploadCalls[0]?.[0]).toMatchObject({
+      metaPageId: pageMetaId,
+      fileName: 'support-image.png',
+      mimeType: 'image/png',
+      bytes: png,
+    });
+    expect(mediaSendCalls[0]?.[0]).toMatchObject({
+      metaPageId: pageMetaId,
+      recipientPsid: `slice10-customer-b-${suffix}`,
+      type: 'image',
+      attachmentId: `slice10-media-attachment-${suffix}-image`,
+    });
+
+    const [attemptRecord, message, audit] = await Promise.all([
+      prisma.messageSendAttempt.findUniqueOrThrow({
+        where: {
+          conversationId_actorId_requestId: {
+            conversationId: secondConversationId,
+            actorId: agentB.id,
+            requestId,
+          },
+        },
+      }),
+      prisma.message.findUniqueOrThrow({
+        where: { id: sent.message!.id },
+      }),
+      prisma.auditLog.findFirstOrThrow({
+        where: { action: 'message.sent', resourceId: sent.message!.id },
+      }),
+    ]);
+    expect(attemptRecord).toMatchObject({
+      id: firstAttempt.id,
+      status: 'SENT',
+      mediaBytes: null,
+      mediaFileName: 'support-image.png',
+      metaAttachmentId: `slice10-media-attachment-${suffix}-image`,
+    });
+    expect(message).toMatchObject({
+      messageType: MessageType.IMAGE,
+      content: null,
+      metadata: {
+        attachment: {
+          fileName: 'support-image.png',
+          mimeType: 'image/png',
+          sizeBytes: png.length,
+        },
+      },
+    });
+    expect(audit).toMatchObject({
+      actorUserId: agentB.id,
+      resourceType: 'message',
+      resourceId: sent.message?.id,
+    });
+    expect(JSON.stringify(audit.metadata)).not.toContain('support-image.png');
+    expect(JSON.stringify(audit.metadata)).not.toContain(png.toString('hex'));
+    const storedMessages = await prisma.message.count({
+      where: {
+        conversationId: secondConversationId,
+        senderType: MessageSenderType.AGENT,
+      },
+    });
+    expect(storedMessages).toBe(1);
+
+    fakeMediaSend.mockRejectedValueOnce(
+      new Error('Synthetic provider timeout'),
+    );
+    const uncertainRequestId = randomUUID();
+    await appRequest()
+      .post(`/api/v1/conversations/${secondConversationId}/media`)
+      .set(bearer(agentB.accessToken))
+      .field('requestId', uncertainRequestId)
+      .attach('file', png, {
+        filename: 'uncertain-image.png',
+        contentType: 'image/png',
+      })
+      .expect(202);
+    const uncertainAttempt = await waitForAttemptStatus(
+      secondConversationId,
+      uncertainRequestId,
+      agentB.accessToken,
+      'UNKNOWN',
+    );
+    const uncertainRecord = await prisma.messageSendAttempt.findUniqueOrThrow({
+      where: {
+        conversationId_actorId_requestId: {
+          conversationId: secondConversationId,
+          actorId: agentB.id,
+          requestId: uncertainRequestId,
+        },
+      },
+    });
+    expect(uncertainRecord).toMatchObject({
+      id: uncertainAttempt.id,
+      status: 'UNKNOWN',
+      mediaBytes: null,
+      mediaFileName: 'uncertain-image.png',
+    });
+    await appRequest()
+      .post(`/api/v1/conversations/${secondConversationId}/media`)
+      .set(bearer(agentB.accessToken))
+      .field('requestId', uncertainRequestId)
+      .attach('file', png, {
+        filename: 'uncertain-image.png',
+        contentType: 'image/png',
+      })
+      .expect(202);
+    expect(fakeMediaSend.mock.calls).toHaveLength(2);
+    const unknownAudit = await prisma.auditLog.findFirstOrThrow({
+      where: {
+        action: 'message.send_unknown',
+        resourceId: secondConversationId,
+      },
+    });
+    expect(JSON.stringify(unknownAudit.metadata)).not.toContain(
+      'uncertain-image.png',
+    );
+
+    const visibleAudit = await appRequest()
+      .get('/api/v1/audit-logs')
+      .query({ action: 'message.sent', resourceType: 'message' })
+      .set(bearer(supervisor.accessToken))
+      .expect(200);
+    const visibleAuditBody = visibleAudit.body as {
+      items: Array<{
+        actorUserId: string;
+        action: string;
+        resourceType: string;
+        resourceId: string;
+        metadata: Record<string, unknown> | null;
+      }>;
+    };
+    expect(visibleAuditBody.items[0]).toMatchObject({
+      actorUserId: agentB.id,
+      action: 'message.sent',
+      resourceType: 'message',
+      resourceId: sent.message?.id,
+    });
+    expect(JSON.stringify(visibleAuditBody.items[0]?.metadata)).not.toContain(
+      'support-image.png',
+    );
+    await appRequest()
+      .get('/api/v1/audit-logs')
+      .set(bearer(agentB.accessToken))
+      .expect(403);
   });
 
   async function createUser(

@@ -36,6 +36,23 @@ const environmentSchema = z.object({
   REFRESH_TOKEN_PEPPER: z.string().min(32),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   REDIS_URL: z.string().url().default('redis://localhost:6379'),
+  RESEND_API_KEY: optionalSecret,
+  PASSWORD_RECOVERY_FROM: optionalSecret,
+  PUBLIC_APP_URL: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .url()
+      .refine((value) => {
+        const url = new URL(value);
+        return (
+          url.protocol === 'https:' ||
+          (url.protocol === 'http:' &&
+            ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+        );
+      }, 'Public app URL must use HTTPS except on localhost.')
+      .optional(),
+  ),
   CORS_ORIGINS: z
     .string()
     .default(

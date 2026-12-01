@@ -23,7 +23,15 @@ import {
   ROLE_PERMISSIONS,
 } from '../../../core/security/permissions';
 import { MESSENGER_CLIENT } from './messenger-client.port';
-import type { MessengerClient } from './messenger-client.port';
+import type {
+  MessengerAttachmentType,
+  MessengerClient,
+  SendTextMessageResult,
+} from './messenger-client.port';
+import {
+  validateMediaAttachment,
+  type UploadedMediaFile,
+} from './media-attachment';
 import {
   MESSAGE_REPLY_ATTEMPT_JOB,
   MESSAGE_REPLY_QUEUE,
@@ -114,7 +122,7 @@ export class ReplyAttemptService {
         include: { message: true },
       });
       if (existing) {
-        if (existing.content !== input.text) {
+        if (existing.content !== input.text || existing.mediaSha256 !== null) {
           throw new ApplicationException(
             'MESSAGE_REQUEST_ID_REUSED',
             'This request ID was already used for a different reply.',
@@ -141,6 +149,103 @@ export class ReplyAttemptService {
           actorId: input.actor.id,
           requestId: input.requestId,
           content: input.text,
+          status: MessageSendAttemptStatus.PENDING,
+        },
+        include: { message: true },
+      });
+      return { attempt, shouldQueue: true };
+    });
+
+    if (result.shouldQueue) await this.enqueue(result.attempt.id);
+    return { attempt: toAttemptResponse(result.attempt) };
+  }
+
+  async createMediaAttempt(input: {
+    conversationId: string;
+    requestId: string;
+    text: string;
+    file: UploadedMediaFile | undefined;
+    actor: AuthenticatedUser;
+  }) {
+    if (input.text.trim()) {
+      throw new ApplicationException(
+        'MESSAGE_ATTACHMENT_TEXT_UNSUPPORTED',
+        'Send a text reply and an attachment as separate messages.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if (!input.file) {
+      throw new ApplicationException(
+        'MESSAGE_ATTACHMENT_REQUIRED',
+        'Choose an attachment to send.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const media = validateMediaAttachment(input.file);
+    const mediaBytes = new Uint8Array(media.bytes.byteLength);
+    mediaBytes.set(media.bytes);
+    const result = await this.prisma.$transaction(async (transaction) => {
+      const context = await this.lockAndLoadContext(
+        transaction,
+        input.conversationId,
+      );
+      if (!context) throw notFound();
+      await this.assertCanView(
+        input.conversationId,
+        input.actor,
+        context.assignedAgentId,
+        transaction,
+      );
+
+      const existing = await transaction.messageSendAttempt.findUnique({
+        where: {
+          conversationId_actorId_requestId: {
+            conversationId: input.conversationId,
+            actorId: input.actor.id,
+            requestId: input.requestId,
+          },
+        },
+        include: { message: true },
+      });
+      if (existing) {
+        if (
+          existing.content !== '' ||
+          existing.mediaSha256 !== media.sha256 ||
+          existing.mediaFileName !== media.fileName ||
+          existing.mediaMimeType !== media.mimeType
+        ) {
+          throw new ApplicationException(
+            'MESSAGE_REQUEST_ID_REUSED',
+            'This request ID was already used for a different reply.',
+            HttpStatus.CONFLICT,
+          );
+        }
+        return {
+          attempt: existing,
+          shouldQueue: existing.status === MessageSendAttemptStatus.PENDING,
+        };
+      }
+
+      const eligibility = eligibilityFromContext(
+        context,
+        input.actor,
+        new Date(),
+      );
+      if (!eligibility.allowed)
+        throw eligibilityException(context, eligibility);
+
+      const attempt = await transaction.messageSendAttempt.create({
+        data: {
+          conversationId: input.conversationId,
+          actorId: input.actor.id,
+          requestId: input.requestId,
+          content: '',
+          mediaBytes,
+          mediaFileName: media.fileName,
+          mediaMimeType: media.mimeType,
+          mediaType: media.type,
+          mediaSizeBytes: media.sizeBytes,
+          mediaSha256: media.sha256,
           status: MessageSendAttemptStatus.PENDING,
         },
         include: { message: true },
@@ -252,22 +357,44 @@ export class ReplyAttemptService {
             row.actor.id,
           )))
       ) {
+        const errorCode = 'CONVERSATION_ACCESS_REVOKED';
         await transaction.messageSendAttempt.update({
           where: { id: row.id },
           data: {
             status: MessageSendAttemptStatus.FAILED,
-            errorCode: 'CONVERSATION_ACCESS_REVOKED',
+            errorCode,
+            mediaBytes: null,
+          },
+        });
+        await transaction.auditLog.create({
+          data: {
+            actorUserId: row.actor.id,
+            action: 'message.send_failed',
+            resourceType: 'conversation',
+            resourceId: row.conversationId,
+            metadata: { sendAttemptId: row.id, errorCode },
           },
         });
         return null;
       }
 
       if (!eligibility.allowed) {
+        const errorCode = eligibilityErrorCode(context, eligibility);
         await transaction.messageSendAttempt.update({
           where: { id: row.id },
           data: {
             status: MessageSendAttemptStatus.FAILED,
-            errorCode: eligibilityErrorCode(context, eligibility),
+            errorCode,
+            mediaBytes: null,
+          },
+        });
+        await transaction.auditLog.create({
+          data: {
+            actorUserId: row.actor.id,
+            action: 'message.send_failed',
+            resourceType: 'conversation',
+            resourceId: row.conversationId,
+            metadata: { sendAttemptId: row.id, errorCode },
           },
         });
         return null;
@@ -287,6 +414,13 @@ export class ReplyAttemptService {
         conversationId: row.conversationId,
         actorId: row.actor.id,
         text: row.content,
+        mediaBytes: row.mediaBytes,
+        mediaFileName: row.mediaFileName,
+        mediaMimeType: row.mediaMimeType,
+        mediaType: row.mediaType,
+        mediaSizeBytes: row.mediaSizeBytes,
+        mediaSha256: row.mediaSha256,
+        metaAttachmentId: row.metaAttachmentId,
         metaPageId: context.page.metaPageId,
         recipientPsid: context.contact.metaPsid,
       };
@@ -294,11 +428,55 @@ export class ReplyAttemptService {
 
     if (!claimed) return;
     try {
-      const result = await this.messenger.sendTextMessage({
-        metaPageId: claimed.metaPageId,
-        recipientPsid: claimed.recipientPsid,
-        text: claimed.text,
-      });
+      let result: SendTextMessageResult;
+      if (claimed.mediaSha256) {
+        const type = toMessengerAttachmentType(claimed.mediaType);
+        if (
+          !type ||
+          !claimed.mediaBytes ||
+          !claimed.mediaFileName ||
+          !claimed.mediaMimeType
+        ) {
+          throw new Error('MEDIA_SEND_PAYLOAD_INVALID');
+        }
+        let attachmentId = claimed.metaAttachmentId;
+        if (!attachmentId) {
+          if (!this.messenger.uploadMediaAttachment) {
+            throw new Error('MEDIA_UPLOAD_NOT_SUPPORTED');
+          }
+          const uploaded = await this.messenger.uploadMediaAttachment({
+            metaPageId: claimed.metaPageId,
+            type,
+            fileName: claimed.mediaFileName,
+            mimeType: claimed.mediaMimeType,
+            bytes: Buffer.from(claimed.mediaBytes),
+          });
+          const stored = await this.prisma.messageSendAttempt.updateMany({
+            where: {
+              id: claimed.attemptId,
+              status: MessageSendAttemptStatus.SENDING,
+            },
+            data: { metaAttachmentId: uploaded.attachmentId },
+          });
+          if (stored.count !== 1) throw new Error('MEDIA_ATTEMPT_LEASE_LOST');
+          attachmentId = uploaded.attachmentId;
+        }
+        if (!this.messenger.sendMediaAttachment) {
+          throw new Error('MEDIA_SEND_NOT_SUPPORTED');
+        }
+        result = await this.messenger.sendMediaAttachment({
+          metaPageId: claimed.metaPageId,
+          recipientPsid: claimed.recipientPsid,
+          type,
+          attachmentId,
+        });
+      } else {
+        result = await this.messenger.sendTextMessage({
+          metaPageId: claimed.metaPageId,
+          recipientPsid: claimed.recipientPsid,
+          text: claimed.text,
+        });
+      }
       await this.prisma.messageSendAttempt.updateMany({
         where: {
           id: claimed.attemptId,
@@ -322,16 +500,29 @@ export class ReplyAttemptService {
         return;
       }
       if (current?.status === MessageSendAttemptStatus.SENDING) {
-        await this.prisma.messageSendAttempt.updateMany({
+        const errorCode = safeErrorCode(error);
+        const updated = await this.prisma.messageSendAttempt.updateMany({
           where: {
             id: claimed.attemptId,
             status: MessageSendAttemptStatus.SENDING,
           },
           data: {
             status: MessageSendAttemptStatus.UNKNOWN,
-            errorCode: safeErrorCode(error),
+            errorCode,
+            mediaBytes: null,
           },
         });
+        if (updated.count === 1) {
+          await this.prisma.auditLog.create({
+            data: {
+              actorUserId: claimed.actorId,
+              action: 'message.send_unknown',
+              resourceType: 'conversation',
+              resourceId: claimed.conversationId,
+              metadata: { sendAttemptId: claimed.attemptId, errorCode },
+            },
+          });
+        }
       }
       this.logger.warn(
         'Reply send outcome is uncertain; automatic retry stopped.',
@@ -363,6 +554,7 @@ export class ReplyAttemptService {
           data: {
             status: MessageSendAttemptStatus.UNKNOWN,
             errorCode: 'SEND_OUTCOME_UNKNOWN',
+            mediaBytes: null,
           },
         });
       }
@@ -426,8 +618,19 @@ export class ReplyAttemptService {
             direction: MessageDirection.OUTBOUND,
             senderType: MessageSenderType.AGENT,
             senderId: attempt.actorId,
-            messageType: MessageType.TEXT,
-            content: attempt.content,
+            messageType: messageTypeForMedia(attempt.mediaType),
+            content: attempt.mediaType ? null : attempt.content,
+            ...(attempt.mediaType
+              ? {
+                  metadata: {
+                    attachment: {
+                      fileName: attempt.mediaFileName,
+                      mimeType: attempt.mediaMimeType,
+                      sizeBytes: attempt.mediaSizeBytes,
+                    },
+                  },
+                }
+              : {}),
             sentAt,
           },
         }));
@@ -466,6 +669,21 @@ export class ReplyAttemptService {
           messageId: message.id,
           sentAt,
           errorCode: null,
+          mediaBytes: null,
+        },
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: attempt.actorId,
+          action: 'message.sent',
+          resourceType: 'message',
+          resourceId: message.id,
+          metadata: {
+            conversationId: attempt.conversationId,
+            pageId: updatedConversation.pageId,
+            sendAttemptId: attempt.id,
+            messageType: message.messageType,
+          },
         },
       });
       const statusChanged =
@@ -732,6 +950,35 @@ function safeErrorCode(error: unknown): string {
     return error.code.slice(0, 120);
   }
   return 'SEND_OUTCOME_UNKNOWN';
+}
+
+function toMessengerAttachmentType(
+  value: string | null,
+): MessengerAttachmentType | null {
+  if (
+    value === 'image' ||
+    value === 'video' ||
+    value === 'audio' ||
+    value === 'file'
+  ) {
+    return value;
+  }
+  return null;
+}
+
+function messageTypeForMedia(value: string | null): MessageType {
+  switch (value) {
+    case 'image':
+      return MessageType.IMAGE;
+    case 'video':
+      return MessageType.VIDEO;
+    case 'audio':
+      return MessageType.AUDIO;
+    case 'file':
+      return MessageType.FILE;
+    default:
+      return MessageType.TEXT;
+  }
 }
 
 function toAttemptResponse(attempt: {

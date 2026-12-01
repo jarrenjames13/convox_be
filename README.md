@@ -23,6 +23,8 @@ The API listens on `http://localhost:4000`. Swagger is at `/api/docs` and readin
 
 Set unique development values for `JWT_ACCESS_SECRET` and `REFRESH_TOKEN_PEPPER` before starting. Do not use the sample values in production. `DATABASE_URL` is used by Prisma CLI commands; the application also supports the individual `DB_*` settings when `DATABASE_URL` is not set.
 
+Password recovery uses Resend. Set `RESEND_API_KEY`, `PASSWORD_RECOVERY_FROM`, and `PUBLIC_APP_URL` to deliver reset links; the API returns the same neutral confirmation when these settings are missing. Use an HTTPS public URL outside local development.
+
 ## Database workflow
 
 ```bash
@@ -51,11 +53,14 @@ Integration and E2E checks require the local PostgreSQL and Redis services. If t
 
 The versioned REST API is under `/api/v1`:
 
-- Auth: `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`
+- Auth: `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/auth/password-recovery`
 - Users/agents: `/users/admins`, `/agents`
-- Pages/membership: `/pages`, `/pages/:pageId/agents`
-- Conversations/messages/assignment: `/conversations`
+- Pages/membership/quick replies: `/pages`, `/pages/:pageId/agents`, `/pages/:pageId/quick-replies`
+- Conversations/messages/assignment: `/conversations`, including multipart media replies at `/conversations/:id/media`
 - Analytics: `/analytics/overview`, `/analytics/agents`
+- Audit history: `/audit-logs` (Admin/Super Admin only)
+
+The multipart media reply accepts JPEG (`.jpg`/`.jpeg`), PNG, GIF, MP4, and MP3 files up to 25 MB. Text and attachments are sent as separate messages. PDF and office document uploads are currently disabled.
 - Meta callback: `/webhooks/meta`
 
 Socket.IO clients connect to `/realtime` with an access token in the handshake `auth.token`. Room access is server-authorized against the current user and assignment.

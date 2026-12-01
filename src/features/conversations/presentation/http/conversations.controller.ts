@@ -10,10 +10,15 @@ import {
   Post,
   Query,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
   ApiOperation,
   ApiResponse,
   ApiTags,
@@ -31,11 +36,16 @@ import { PermissionsGuard } from '../../../../core/security/permissions.guard';
 import { ConversationsService } from '../../application/conversations.service';
 import { ReplyAttemptService } from '../../../messages/application/reply-attempt.service';
 import {
+  MAX_MEDIA_ATTACHMENT_BYTES,
+  type UploadedMediaFile,
+} from '../../../messages/application/media-attachment';
+import {
   AssignConversationDto,
   ChangeConversationStatusDto,
   ListConversationsQueryDto,
   ListMessagesQueryDto,
   SendMessageDto,
+  SendMediaMessageDto,
 } from './dto/conversations.dto';
 import {
   AssignmentOutcomeResponseDto,
@@ -105,6 +115,55 @@ export class ConversationsController {
       conversationId: id,
       text: dto.text,
       requestId: dto.requestId,
+      actor: user,
+    });
+  }
+
+  @Post(':id/media')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        fileSize: MAX_MEDIA_ATTACHMENT_BYTES,
+        files: 1,
+        fields: 2,
+        parts: 3,
+        fieldSize: 2048,
+        headerPairs: 100,
+      },
+    }),
+  )
+  @ApiOperation({ summary: 'Queue an idempotent Messenger media reply' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['requestId', 'file'],
+      properties: {
+        requestId: { type: 'string', format: 'uuid' },
+        text: { type: 'string', maxLength: 2000 },
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiResponse({ status: 202, type: SendConversationMessageResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 409, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 413, type: ApiErrorResponseDto })
+  sendMediaMessage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SendMediaMessageDto,
+    @UploadedFile() file: UploadedMediaFile | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.replyAttempts.createMediaAttempt({
+      conversationId: id,
+      requestId: dto.requestId,
+      text: dto.text ?? '',
+      file,
       actor: user,
     });
   }

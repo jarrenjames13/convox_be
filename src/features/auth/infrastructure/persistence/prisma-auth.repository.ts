@@ -67,15 +67,25 @@ export class PrismaAuthRepository implements AuthRepository {
   }
 
   async createRefreshToken(input: RefreshTokenRecordInput): Promise<void> {
-    await this.prisma.refreshToken.create({
-      data: {
-        userId: input.userId,
-        tokenHash: input.tokenHash,
-        familyId: input.familyId,
-        expiresAt: input.expiresAt,
-        userAgent: input.userAgent,
-        ipAddress: input.ipAddress,
-      },
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.refreshToken.create({
+        data: {
+          userId: input.userId,
+          tokenHash: input.tokenHash,
+          familyId: input.familyId,
+          expiresAt: input.expiresAt,
+          userAgent: input.userAgent,
+          ipAddress: input.ipAddress,
+        },
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: input.userId,
+          action: 'user.session_started',
+          resourceType: 'user',
+          resourceId: input.userId,
+        },
+      });
     });
   }
 
@@ -175,6 +185,14 @@ export class PrismaAuthRepository implements AuthRepository {
         where: { familyId: token.familyId, revokedAt: null },
         data: { revokedAt: at },
       });
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: token.userId,
+          action: 'user.session_ended',
+          resourceType: 'user',
+          resourceId: token.userId,
+        },
+      });
     });
   }
 
@@ -233,6 +251,14 @@ export class PrismaAuthRepository implements AuthRepository {
           expiresAt: input.refreshToken.expiresAt,
           userAgent: input.refreshToken.userAgent,
           ipAddress: input.refreshToken.ipAddress,
+        },
+      });
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: input.userId,
+          action: 'user.session_started',
+          resourceType: 'user',
+          resourceId: input.userId,
         },
       });
       return transaction.user.findUniqueOrThrow({

@@ -156,8 +156,11 @@ model User {
   messagesSent            Message[]                   @relation("MessageSender")
   messageSendAttempts     MessageSendAttempt[]        @relation("MessageSendAttemptActor")
   refreshTokens           RefreshToken[]
+  passwordRecoveryTokens  PasswordRecoveryToken[]
   facebookIdentities      FacebookIdentity[]
   auditLogs               AuditLog[]
+  quickRepliesCreated     PageQuickReply[]           @relation("QuickReplyCreatedBy")
+  quickRepliesUpdated     PageQuickReply[]           @relation("QuickReplyUpdatedBy")
   routingStates           RoutingState[]              @relation("RoutingCursorAgent")
   replyDeadlines          ConversationReplyDeadline[] @relation("ReplyDeadlineOwner")
   conversationReadMarkers ConversationReadMarker[]
@@ -184,6 +187,20 @@ model FacebookIdentity {
   @@unique([appId, providerUserId])
   @@unique([userId, appId])
   @@map("facebook_identities")
+}
+
+model PasswordRecoveryToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(128)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt, usedAt])
+  @@map("password_recovery_tokens")
 }
 
 model AgentProfile {
@@ -225,6 +242,7 @@ model FacebookPage {
   syncRuns              PageSyncRun[]
   conversationSyncs     PageConversationSync[]
   replyDeadlines        ConversationReplyDeadline[]
+  quickReplies          PageQuickReply[]
   routingState          RoutingState?
 
   @@map("facebook_pages")
@@ -255,6 +273,24 @@ model PageAgent {
   @@id([pageId, agentId])
   @@index([agentId, isEnabled])
   @@map("page_agents")
+}
+
+model PageQuickReply {
+  id                String       @id @default(uuid()) @db.Uuid
+  pageId            String       @map("page_id") @db.Uuid
+  title             String       @db.VarChar(120)
+  content           String       @db.VarChar(2000)
+  isEnabled         Boolean      @default(true) @map("is_enabled")
+  createdByUserId   String?      @map("created_by_user_id") @db.Uuid
+  updatedByUserId   String?      @map("updated_by_user_id") @db.Uuid
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  page              FacebookPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  createdBy         User?        @relation("QuickReplyCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updatedBy         User?        @relation("QuickReplyUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([pageId, isEnabled, title])
+  @@map("page_quick_replies")
 }
 
 model Contact {
@@ -476,6 +512,13 @@ model MessageSendAttempt {
   actorId        String                   @map("actor_id") @db.Uuid
   requestId      String                   @map("request_id") @db.Uuid
   content        String                   @db.Text
+  mediaBytes     Bytes?                   @map("media_bytes") @db.ByteA
+  mediaFileName  String?                  @map("media_file_name") @db.VarChar(255)
+  mediaMimeType  String?                  @map("media_mime_type") @db.VarChar(120)
+  mediaType      String?                  @map("media_type") @db.VarChar(16)
+  mediaSizeBytes Int?                     @map("media_size_bytes")
+  mediaSha256    String?                  @map("media_sha256") @db.VarChar(64)
+  metaAttachmentId String?                @map("meta_attachment_id") @db.VarChar(200)
   status         MessageSendAttemptStatus @default(PENDING)
   attempts       Int                      @default(0)
   leaseVersion   Int                      @default(0) @map("lease_version")

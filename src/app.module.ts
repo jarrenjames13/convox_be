@@ -21,6 +21,9 @@ import { WebhooksModule } from './features/webhooks/webhooks.module';
 import { UsersModule } from './features/users/users.module';
 import { AnalyticsModule } from './features/analytics/analytics.module';
 import { BootstrapModule } from './features/bootstrap/bootstrap.module';
+import { AuditViewerModule } from './features/audit-viewer/audit-viewer.module';
+import { PasswordRecoveryModule } from './features/password-recovery/password-recovery.module';
+import { QuickRepliesModule } from './features/quick-replies/quick-replies.module';
 
 @Module({
   imports: [
@@ -47,6 +50,9 @@ import { BootstrapModule } from './features/bootstrap/bootstrap.module';
     UsersModule,
     AnalyticsModule,
     BootstrapModule,
+    AuditViewerModule,
+    PasswordRecoveryModule,
+    QuickRepliesModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

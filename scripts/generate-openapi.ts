@@ -33,6 +33,12 @@ import { JwtAuthGuard } from '../src/core/security/jwt-auth.guard';
 import { PermissionsGuard } from '../src/core/security/permissions.guard';
 import { PrismaService } from '../src/core/database/prisma.service';
 import { RedisService } from '../src/core/redis/redis.service';
+import { AuditViewerController } from '../src/features/audit-viewer/audit-viewer.controller';
+import { AuditViewerService } from '../src/features/audit-viewer/audit-viewer.service';
+import { PasswordRecoveryController } from '../src/features/password-recovery/presentation/http/password-recovery.controller';
+import { PasswordRecoveryService } from '../src/features/password-recovery/application/password-recovery.service';
+import { QuickRepliesController } from '../src/features/quick-replies/presentation/http/quick-replies.controller';
+import { QuickRepliesService } from '../src/features/quick-replies/application/quick-replies.service';
 
 @Module({
   controllers: [
@@ -48,6 +54,9 @@ import { RedisService } from '../src/core/redis/redis.service';
     UsersController,
     AnalyticsController,
     MetaWebhookController,
+    AuditViewerController,
+    PasswordRecoveryController,
+    QuickRepliesController,
   ],
   providers: [
     { provide: AuthService, useValue: {} },
@@ -68,6 +77,9 @@ import { RedisService } from '../src/core/redis/redis.service';
     { provide: JwtService, useValue: {} },
     { provide: JwtAuthGuard, useValue: {} },
     { provide: PermissionsGuard, useValue: {} },
+    { provide: AuditViewerService, useValue: {} },
+    { provide: PasswordRecoveryService, useValue: {} },
+    { provide: QuickRepliesService, useValue: {} },
   ],
 })
 class OpenApiGenerationModule {}
