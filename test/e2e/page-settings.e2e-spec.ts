@@ -274,8 +274,14 @@ describe('Facebook Page configuration (E2E)', () => {
       .set(bearer(superAdminToken))
       .expect(404);
 
+    const analyticsPeriod = {
+      from: '2026-01-01',
+      to: '2026-01-02',
+      timeZone: 'Asia/Manila',
+    };
     const hiddenAnalytics = await appRequest()
       .get('/api/v1/analytics/overview')
+      .query(analyticsPeriod)
       .set(bearer(superAdminToken))
       .expect(200);
     expect(
@@ -307,6 +313,7 @@ describe('Facebook Page configuration (E2E)', () => {
 
     const recoveredAnalytics = await appRequest()
       .get('/api/v1/analytics/overview')
+      .query(analyticsPeriod)
       .set(bearer(superAdminToken))
       .expect(200);
     expect(
