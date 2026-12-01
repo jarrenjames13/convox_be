@@ -1,9 +1,10 @@
 import type { INestApplication } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
 import { ThrottlerStorage } from '@nestjs/throttler';
-import { PresenceStatus } from '@prisma/client';
+import { PresenceStatus, ReplyDeadlineState } from '@prisma/client';
 import type { Queue } from 'bullmq';
 import type { Server } from 'node:http';
 import { createHmac, randomUUID } from 'node:crypto';
@@ -12,8 +13,13 @@ import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { PrismaService } from '../../src/core/database/prisma.service';
 import { configureApp } from '../../src/core/config/configure-app';
+import { validateEnvironment } from '../../src/core/config/configuration';
 import { AppModule } from '../../src/app.module';
 import { TimeoutHandoffService } from '../../src/features/conversations/application/timeout-handoff.service';
+import {
+  TIMEOUT_HANDOFF_QUEUE,
+  TIMEOUT_HANDOFF_SCHEDULE_JOB,
+} from '../../src/features/conversations/application/timeout-handoff.constants';
 import {
   MESSENGER_CLIENT,
   type MessengerClient,
@@ -88,35 +94,12 @@ describe('Slice 7/8 Agent inbox acceptance (E2E)', () => {
   beforeAll(async () => {
     assertIsolatedLocalServices();
     process.env.CONVERSATION_AUTO_REASSIGN_AFTER_HOURS = '24';
-
-    testModule = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(MESSENGER_CLIENT)
-      .useValue(fakeMessenger)
-      .overrideProvider(ThrottlerStorage)
-      .useValue({
-        increment: jest.fn().mockResolvedValue({
-          totalHits: 1,
-          timeToExpire: 0,
-          isBlocked: false,
-          timeToBlockExpire: 0,
-        }),
-      })
-      .compile();
-    app = testModule.createNestApplication({
-      rawBody: true,
-      logger: false,
-      abortOnError: false,
-    });
-    configureApp(app);
-    await app.init();
-    await app.listen(0, '127.0.0.1');
-    httpServer = app.getHttpServer() as Server;
-    const address = httpServer.address();
-    if (!address || typeof address === 'string') {
-      throw new Error('Expected an HTTP TCP listener.');
-    }
-    baseUrl = `http://127.0.0.1:${address.port}`;
-    prisma = app.get(PrismaService);
+    const running = await startTestApp();
+    app = running.app;
+    testModule = running.module;
+    httpServer = running.httpServer;
+    baseUrl = running.baseUrl;
+    prisma = running.prisma;
 
     await appRequest().get('/api/health/ready').expect(200);
     const admin = await prisma.user.create({
@@ -1011,6 +994,110 @@ describe('Slice 7/8 Agent inbox acceptance (E2E)', () => {
     ).toBe(0);
   });
 
+  it('recovers a due timeout handoff after worker restart with a changed timeout setting', async () => {
+    const page = await createActivePage('Restart Timeout Page');
+    const [agentA, agentB] = await Promise.all([
+      createAgent('Restart Timeout Agent A', 5),
+      createAgent('Restart Timeout Agent B', 5),
+    ]);
+    await Promise.all([
+      addPageMember(page.id, agentA, 5),
+      addPageMember(page.id, agentB, 5),
+      setPresence(agentA, 'ONLINE', true),
+      setPresence(agentB, 'ONLINE', true),
+    ]);
+
+    const inbound = makeInbound(page.metaPageId, `restart-timeout-${suffix}`);
+    await sendInbound(inbound);
+    const conversation = await waitForConversation(page.id, inbound.senderPsid);
+    const originalOwnerId = conversation.assignedAgentId;
+    expect([agentA.id, agentB.id]).toContain(originalOwnerId);
+    const deadline = await waitForDeadline(conversation.id);
+    expect(deadline).toMatchObject({
+      replyTimeoutHours: 24,
+      state: 'ACTIVE',
+    });
+
+    const timeoutQueue = app.get<Queue>(getQueueToken(TIMEOUT_HANDOFF_QUEUE));
+    await timeoutQueue.pause();
+    const dueAt = new Date(Date.now() - 1000);
+    const dueUpdate = await prisma.conversationReplyDeadline.updateMany({
+      where: { conversationId: conversation.id, state: 'ACTIVE' },
+      data: { replyDeadlineAt: dueAt },
+    });
+    expect(dueUpdate.count).toBe(1);
+    await timeoutQueue.add(TIMEOUT_HANDOFF_SCHEDULE_JOB, {});
+
+    for (const socket of sockets) socket.disconnect();
+    await app.close();
+    process.env.CONVERSATION_AUTO_REASSIGN_AFTER_HOURS = '168';
+    const restarted = await startTestApp(168);
+    app = restarted.app;
+    testModule = restarted.module;
+    httpServer = restarted.httpServer;
+    baseUrl = restarted.baseUrl;
+    prisma = restarted.prisma;
+    await appRequest().get('/api/health/ready').expect(200);
+
+    const resumedTimeoutQueue = app.get<Queue>(
+      getQueueToken(TIMEOUT_HANDOFF_QUEUE),
+    );
+    await resumedTimeoutQueue.resume();
+    const handedOffDeadline = await waitForDeadlineState(
+      conversation.id,
+      'HANDED_OFF',
+    );
+    expect(handedOffDeadline).toMatchObject({
+      replyTimeoutHours: 24,
+      state: 'HANDED_OFF',
+      replyDeadlineAt: dueAt,
+    });
+
+    const reassigned = await prisma.conversation.findUniqueOrThrow({
+      where: { id: conversation.id },
+      select: { assignedAgentId: true },
+    });
+    expect(reassigned.assignedAgentId).not.toBe(originalOwnerId);
+    expect(
+      await prisma.conversationAssignment.count({
+        where: {
+          conversationId: conversation.id,
+          assignmentType: 'AUTO_REASSIGN',
+          reason: 'REPLY_TIMEOUT',
+        },
+      }),
+    ).toBe(1);
+
+    const reconfiguredInbound = makeInbound(
+      page.metaPageId,
+      `reconfigured-timeout-${suffix}`,
+    );
+    await sendInbound(reconfiguredInbound);
+    const reconfiguredConversation = await waitForConversation(
+      page.id,
+      reconfiguredInbound.senderPsid,
+    );
+    const reconfiguredDeadline = await waitForDeadline(
+      reconfiguredConversation.id,
+    );
+    expect(reconfiguredDeadline.replyTimeoutHours).toBe(168);
+    expect(
+      reconfiguredDeadline.replyDeadlineAt.getTime() -
+        reconfiguredDeadline.replyWaitStartedAt.getTime(),
+    ).toBe(168 * 60 * 60 * 1000);
+
+    await app.get(TimeoutHandoffService).processDueDeadlines();
+    expect(
+      await prisma.conversationAssignment.count({
+        where: {
+          conversationId: conversation.id,
+          assignmentType: 'AUTO_REASSIGN',
+          reason: 'REPLY_TIMEOUT',
+        },
+      }),
+    ).toBe(1);
+  }, 90_000);
+
   async function createAgent(
     name: string,
     maxActiveConversations: number,
@@ -1068,6 +1155,51 @@ describe('Slice 7/8 Agent inbox acceptance (E2E)', () => {
       }),
     ).not.toBeNull();
     return { id, username, email, accessToken: completed.accessToken };
+  }
+
+  async function startTestApp(timeoutHours?: number) {
+    const moduleBuilder = Test.createTestingModule({ imports: [AppModule] });
+    if (timeoutHours !== undefined) {
+      moduleBuilder.overrideProvider(ConfigService).useValue(
+        new ConfigService({
+          ...validateEnvironment(process.env),
+          CONVERSATION_AUTO_REASSIGN_AFTER_HOURS: timeoutHours,
+        }),
+      );
+    }
+    const module = await moduleBuilder
+      .overrideProvider(MESSENGER_CLIENT)
+      .useValue(fakeMessenger)
+      .overrideProvider(ThrottlerStorage)
+      .useValue({
+        increment: jest.fn().mockResolvedValue({
+          totalHits: 1,
+          timeToExpire: 0,
+          isBlocked: false,
+          timeToBlockExpire: 0,
+        }),
+      })
+      .compile();
+    const testApp = module.createNestApplication({
+      rawBody: true,
+      logger: false,
+      abortOnError: false,
+    });
+    configureApp(testApp);
+    await testApp.init();
+    await testApp.listen(0, '127.0.0.1');
+    const server = testApp.getHttpServer() as Server;
+    const address = server.address();
+    if (!address || typeof address === 'string') {
+      throw new Error('Expected an HTTP TCP listener.');
+    }
+    return {
+      app: testApp,
+      module,
+      httpServer: server,
+      baseUrl: `http://127.0.0.1:${address.port}`,
+      prisma: testApp.get(PrismaService),
+    };
   }
 
   async function createActivePage(name: string) {
@@ -1235,6 +1367,22 @@ describe('Slice 7/8 Agent inbox acceptance (E2E)', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     throw new Error('The conversation reply deadline was not persisted.');
+  }
+
+  async function waitForDeadlineState(
+    conversationId: string,
+    state: ReplyDeadlineState,
+  ) {
+    const timeoutAt = Date.now() + 10_000;
+    while (Date.now() < timeoutAt) {
+      const deadline = await prisma.conversationReplyDeadline.findFirst({
+        where: { conversationId, state },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (deadline) return deadline;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`The timeout deadline did not reach ${state}.`);
   }
 
   async function readDeadlineRows(conversationId: string) {
