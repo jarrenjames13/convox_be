@@ -3158,10 +3158,74 @@
     "/api/v1/analytics/overview": {
       "get": {
         "operationId": "AnalyticsController_overview",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Inclusive local start date.",
+            "schema": {
+              "example": "2026-11-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Inclusive local end date; future dates are clamped to today.",
+            "schema": {
+              "example": "2026-11-30",
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "Asia/Manila",
+              "example": "Asia/Manila",
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageIds",
+            "required": false,
+            "in": "query",
+            "description": "Repeat pageIds to select multiple Pages.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "businessDayStartHour",
+            "required": false,
+            "in": "query",
+            "description": "0 uses local midnight; 21 uses the legacy 9 PM reporting boundary.",
+            "schema": {
+              "type": "number",
+              "enum": [
+                0,
+                21
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardOverviewResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3169,6 +3233,184 @@
             "bearer": []
           }
         ],
+        "summary": "Read the date-filtered Dashboard aggregates",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/pages": {
+      "get": {
+        "operationId": "AnalyticsController_pages",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Inclusive local start date.",
+            "schema": {
+              "example": "2026-11-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Inclusive local end date; future dates are clamped to today.",
+            "schema": {
+              "example": "2026-11-30",
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "Asia/Manila",
+              "example": "Asia/Manila",
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageIds",
+            "required": false,
+            "in": "query",
+            "description": "Repeat pageIds to select multiple Pages.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "businessDayStartHour",
+            "required": false,
+            "in": "query",
+            "description": "0 uses local midnight; 21 uses the legacy 9 PM reporting boundary.",
+            "schema": {
+              "type": "number",
+              "enum": [
+                0,
+                21
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageTelemetryResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read date-filtered per-Page telemetry",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/handoffs": {
+      "get": {
+        "operationId": "AnalyticsController_handoffs",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Inclusive local start date.",
+            "schema": {
+              "example": "2026-11-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Inclusive local end date; future dates are clamped to today.",
+            "schema": {
+              "example": "2026-11-30",
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "Asia/Manila",
+              "example": "Asia/Manila",
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageIds",
+            "required": false,
+            "in": "query",
+            "description": "Repeat pageIds to select multiple Pages.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "businessDayStartHour",
+            "required": false,
+            "in": "query",
+            "description": "0 uses local midnight; 21 uses the legacy 9 PM reporting boundary.",
+            "schema": {
+              "type": "number",
+              "enum": [
+                0,
+                21
+              ]
+            }
+          },
+          {
+            "name": "agentId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentHandoffsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read automatic reply-timeout handoffs",
         "tags": [
           "analytics"
         ]
@@ -5493,6 +5735,950 @@
             "type": "boolean"
           }
         }
+      },
+      "ReportPeriodResponseDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-11-01"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-11-30"
+          },
+          "timeZone": {
+            "type": "string",
+            "example": "Asia/Manila"
+          },
+          "businessDayStartHour": {
+            "type": "number",
+            "enum": [
+              0,
+              21
+            ]
+          },
+          "historyFrom": {
+            "type": "string",
+            "nullable": true
+          },
+          "historyTo": {
+            "type": "string",
+            "nullable": true
+          },
+          "historyComplete": {
+            "type": "boolean"
+          },
+          "completeConversations": {
+            "type": "number"
+          },
+          "totalConversations": {
+            "type": "number"
+          },
+          "pageIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "timeZone",
+          "businessDayStartHour",
+          "historyFrom",
+          "historyTo",
+          "historyComplete",
+          "completeConversations",
+          "totalConversations",
+          "pageIds"
+        ]
+      },
+      "SlaMetricsDto": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "within5Minutes": {
+            "type": "number"
+          },
+          "within15Minutes": {
+            "type": "number"
+          },
+          "within1Hour": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total",
+          "within5Minutes",
+          "within15Minutes",
+          "within1Hour"
+        ]
+      },
+      "DashboardTotalsDto": {
+        "type": "object",
+        "properties": {
+          "activeConversations": {
+            "type": "number"
+          },
+          "inboundMessages": {
+            "type": "number"
+          },
+          "humanReplies": {
+            "type": "number"
+          },
+          "convoxReplies": {
+            "type": "number"
+          },
+          "externalReplies": {
+            "type": "number"
+          },
+          "automatedReplies": {
+            "type": "number"
+          },
+          "avgFirstResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "medianFirstResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "firstResponseCount": {
+            "type": "number"
+          },
+          "avgResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "medianResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "p90ResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "responseCount": {
+            "type": "number"
+          },
+          "maxResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "sla": {
+            "$ref": "#/components/schemas/SlaMetricsDto"
+          },
+          "needsHumanReply": {
+            "type": "number"
+          },
+          "waiting24h": {
+            "type": "number"
+          },
+          "oldestWaitingSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "outsideReplyWindow": {
+            "type": "number"
+          },
+          "unassignedConversations": {
+            "type": "number"
+          },
+          "timeoutHandoffs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "activeConversations",
+          "inboundMessages",
+          "humanReplies",
+          "convoxReplies",
+          "externalReplies",
+          "automatedReplies",
+          "avgFirstResponseSeconds",
+          "medianFirstResponseSeconds",
+          "firstResponseCount",
+          "avgResponseSeconds",
+          "medianResponseSeconds",
+          "p90ResponseSeconds",
+          "responseCount",
+          "maxResponseSeconds",
+          "sla",
+          "needsHumanReply",
+          "waiting24h",
+          "oldestWaitingSeconds",
+          "outsideReplyWindow",
+          "unassignedConversations",
+          "timeoutHandoffs"
+        ]
+      },
+      "ResponseRangeCountsDto": {
+        "type": "object",
+        "properties": {
+          "under5Minutes": {
+            "type": "number"
+          },
+          "minutes5To15": {
+            "type": "number"
+          },
+          "minutes15To60": {
+            "type": "number"
+          },
+          "hours1To4": {
+            "type": "number"
+          },
+          "hours4To24": {
+            "type": "number"
+          },
+          "over24Hours": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "under5Minutes",
+          "minutes5To15",
+          "minutes15To60",
+          "hours1To4",
+          "hours4To24",
+          "over24Hours"
+        ]
+      },
+      "DailyCountsDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-11-30"
+          },
+          "inboundMessages": {
+            "type": "number"
+          },
+          "humanReplies": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "inboundMessages",
+          "humanReplies"
+        ]
+      },
+      "DashboardPageRowDto": {
+        "type": "object",
+        "properties": {
+          "pageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pageName": {
+            "type": "string"
+          },
+          "activeConversations": {
+            "type": "number"
+          },
+          "inboundMessages": {
+            "type": "number"
+          },
+          "humanReplies": {
+            "type": "number"
+          },
+          "unknownPageReplies": {
+            "type": "number",
+            "description": "Outbound Page echoes without verified human or automation attribution."
+          },
+          "externalReplies": {
+            "type": "number"
+          },
+          "avgFirstResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "medianFirstResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "firstResponseCount": {
+            "type": "number"
+          },
+          "avgResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "medianResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "responseCount": {
+            "type": "number"
+          },
+          "maxResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "unassignedConversations": {
+            "type": "number"
+          },
+          "queueCount": {
+            "type": "number"
+          },
+          "queueOldestSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "connectionStatus": {
+            "type": "string"
+          },
+          "lastSyncAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "backfillPending": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pageId",
+          "pageName",
+          "activeConversations",
+          "inboundMessages",
+          "humanReplies",
+          "unknownPageReplies",
+          "externalReplies",
+          "avgFirstResponseSeconds",
+          "medianFirstResponseSeconds",
+          "firstResponseCount",
+          "avgResponseSeconds",
+          "medianResponseSeconds",
+          "responseCount",
+          "maxResponseSeconds",
+          "unassignedConversations",
+          "queueCount",
+          "queueOldestSeconds",
+          "connectionStatus",
+          "lastSyncAt",
+          "backfillPending"
+        ]
+      },
+      "AgentWorkloadRowDto": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agentName": {
+            "type": "string"
+          },
+          "currentAssigned": {
+            "type": "number"
+          },
+          "periodReplies": {
+            "type": "number"
+          },
+          "avgResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "medianResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "responseCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "agentId",
+          "agentName",
+          "currentAssigned",
+          "periodReplies",
+          "avgResponseSeconds",
+          "medianResponseSeconds",
+          "responseCount"
+        ]
+      },
+      "DashboardOverviewResponseDto": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "$ref": "#/components/schemas/ReportPeriodResponseDto"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/DashboardTotalsDto"
+          },
+          "responseRanges": {
+            "$ref": "#/components/schemas/ResponseRangeCountsDto"
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailyCountsDto"
+            }
+          },
+          "byPage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardPageRowDto"
+            }
+          },
+          "workload": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentWorkloadRowDto"
+            }
+          },
+          "totalConversations": {
+            "type": "number"
+          },
+          "openConversations": {
+            "type": "number"
+          },
+          "unassignedConversations": {
+            "type": "number"
+          },
+          "resolvedConversations": {
+            "type": "number"
+          },
+          "incomingMessageCount": {
+            "type": "number"
+          },
+          "outgoingMessageCount": {
+            "type": "number"
+          },
+          "manualReassignmentCount": {
+            "type": "number"
+          },
+          "averageFirstResponseSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "averageResolutionSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "volumeByPage": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "period",
+          "totals",
+          "responseRanges",
+          "daily",
+          "byPage",
+          "workload",
+          "totalConversations",
+          "openConversations",
+          "unassignedConversations",
+          "resolvedConversations",
+          "incomingMessageCount",
+          "outgoingMessageCount",
+          "manualReassignmentCount",
+          "averageFirstResponseSeconds",
+          "averageResolutionSeconds",
+          "volumeByPage"
+        ]
+      },
+      "WaitingMetricsDto": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "over24h": {
+            "type": "number"
+          },
+          "oldestSeconds": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "count",
+          "over24h",
+          "oldestSeconds"
+        ]
+      },
+      "ResponseMeasuresDto": {
+        "type": "object",
+        "properties": {
+          "avgSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "medianSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "p90Seconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "maxSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "count": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "avgSeconds",
+          "medianSeconds",
+          "p90Seconds",
+          "maxSeconds",
+          "count"
+        ]
+      },
+      "HourlyMetricsDto": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 23
+          },
+          "inboundMessages": {
+            "type": "number"
+          },
+          "humanReplies": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "hour",
+          "inboundMessages",
+          "humanReplies"
+        ]
+      },
+      "PageTelemetryOverallDto": {
+        "type": "object",
+        "properties": {
+          "activeConversations": {
+            "type": "number"
+          },
+          "customers": {
+            "type": "number"
+          },
+          "inboundMessages": {
+            "type": "number"
+          },
+          "humanReplies": {
+            "type": "number"
+          },
+          "convoxReplies": {
+            "type": "number"
+          },
+          "externalReplies": {
+            "type": "number"
+          },
+          "unknownPageReplies": {
+            "type": "number",
+            "description": "Outbound Page echoes without verified human or automation attribution."
+          },
+          "automatedReplies": {
+            "type": "number"
+          },
+          "conversationsReplied": {
+            "type": "number"
+          },
+          "responseRate": {
+            "type": "number",
+            "nullable": true
+          },
+          "waitingFromPeriod": {
+            "type": "number"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/WaitingMetricsDto"
+          },
+          "unassignedConversations": {
+            "type": "number"
+          },
+          "firstResponse": {
+            "$ref": "#/components/schemas/ResponseMeasuresDto"
+          },
+          "response": {
+            "$ref": "#/components/schemas/ResponseMeasuresDto"
+          },
+          "sla": {
+            "$ref": "#/components/schemas/SlaMetricsDto"
+          },
+          "hourly": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HourlyMetricsDto"
+            }
+          }
+        },
+        "required": [
+          "activeConversations",
+          "customers",
+          "inboundMessages",
+          "humanReplies",
+          "convoxReplies",
+          "externalReplies",
+          "unknownPageReplies",
+          "automatedReplies",
+          "conversationsReplied",
+          "responseRate",
+          "waitingFromPeriod",
+          "waiting",
+          "unassignedConversations",
+          "firstResponse",
+          "response",
+          "sla",
+          "hourly"
+        ]
+      },
+      "PageTelemetryItemDto": {
+        "type": "object",
+        "properties": {
+          "pageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pageName": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "activeConversations": {
+            "type": "number"
+          },
+          "customers": {
+            "type": "number"
+          },
+          "inboundMessages": {
+            "type": "number"
+          },
+          "humanReplies": {
+            "type": "number"
+          },
+          "convoxReplies": {
+            "type": "number"
+          },
+          "externalReplies": {
+            "type": "number"
+          },
+          "unknownPageReplies": {
+            "type": "number",
+            "description": "Outbound Page echoes without verified human or automation attribution."
+          },
+          "automatedReplies": {
+            "type": "number"
+          },
+          "conversationsReplied": {
+            "type": "number"
+          },
+          "responseRate": {
+            "type": "number",
+            "nullable": true
+          },
+          "waitingFromPeriod": {
+            "type": "number"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/WaitingMetricsDto"
+          },
+          "unassignedConversations": {
+            "type": "number"
+          },
+          "firstResponse": {
+            "$ref": "#/components/schemas/ResponseMeasuresDto"
+          },
+          "response": {
+            "$ref": "#/components/schemas/ResponseMeasuresDto"
+          },
+          "sla": {
+            "$ref": "#/components/schemas/SlaMetricsDto"
+          },
+          "hourly": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HourlyMetricsDto"
+            }
+          },
+          "connectionStatus": {
+            "type": "string"
+          },
+          "lastSyncAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "backfillPending": {
+            "type": "boolean"
+          },
+          "historyComplete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pageId",
+          "pageName",
+          "category",
+          "activeConversations",
+          "customers",
+          "inboundMessages",
+          "humanReplies",
+          "convoxReplies",
+          "externalReplies",
+          "unknownPageReplies",
+          "automatedReplies",
+          "conversationsReplied",
+          "responseRate",
+          "waitingFromPeriod",
+          "waiting",
+          "unassignedConversations",
+          "firstResponse",
+          "response",
+          "sla",
+          "hourly",
+          "connectionStatus",
+          "lastSyncAt",
+          "backfillPending",
+          "historyComplete"
+        ]
+      },
+      "CategoryTotalDto": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "customers": {
+            "type": "number"
+          },
+          "inboundMessages": {
+            "type": "number"
+          },
+          "humanReplies": {
+            "type": "number"
+          },
+          "responseRate": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "category",
+          "customers",
+          "inboundMessages",
+          "humanReplies",
+          "responseRate"
+        ]
+      },
+      "PageTelemetryResponseDto": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "$ref": "#/components/schemas/ReportPeriodResponseDto"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/PageTelemetryOverallDto"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageTelemetryItemDto"
+            }
+          },
+          "categoryTotals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryTotalDto"
+            }
+          }
+        },
+        "required": [
+          "period",
+          "overall",
+          "items",
+          "categoryTotals"
+        ]
+      },
+      "HandoffByAgentDto": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agentName": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "agentId",
+          "agentName",
+          "count"
+        ]
+      },
+      "HandoffItemDto": {
+        "type": "object",
+        "properties": {
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "conversationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contactName": {
+            "type": "string"
+          },
+          "pageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pageName": {
+            "type": "string"
+          },
+          "originalAgentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "originalAgentName": {
+            "type": "string"
+          },
+          "replacementAgentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "replacementAgentName": {
+            "type": "string"
+          },
+          "replyWaitStartedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "replyDeadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actualHandoffAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "thresholdHours": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "assignmentId",
+          "conversationId",
+          "contactName",
+          "pageId",
+          "pageName",
+          "originalAgentId",
+          "originalAgentName",
+          "replacementAgentId",
+          "replacementAgentName",
+          "replyWaitStartedAt",
+          "replyDeadlineAt",
+          "actualHandoffAt",
+          "thresholdHours"
+        ]
+      },
+      "OverdueHandoffItemDto": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contactName": {
+            "type": "string"
+          },
+          "pageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pageName": {
+            "type": "string"
+          },
+          "originalAgentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "originalAgentName": {
+            "type": "string"
+          },
+          "replyWaitStartedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "replyDeadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "thresholdHours": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "conversationId",
+          "contactName",
+          "pageId",
+          "pageName",
+          "originalAgentId",
+          "originalAgentName",
+          "replyWaitStartedAt",
+          "replyDeadlineAt",
+          "thresholdHours"
+        ]
+      },
+      "AgentHandoffsResponseDto": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "$ref": "#/components/schemas/ReportPeriodResponseDto"
+          },
+          "byAgent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HandoffByAgentDto"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HandoffItemDto"
+            }
+          },
+          "overdueItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverdueHandoffItemDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "period",
+          "byAgent",
+          "items",
+          "overdueItems",
+          "total"
+        ]
       }
     }
   }
