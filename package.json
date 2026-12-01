@@ -25,7 +25,8 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json --runInBand"
+    "test:e2e": "jest --config ./test/jest-e2e.json --runInBand",
+    "credentials:rekey-page-tokens": "ts-node --project tsconfig.test.json scripts/rekey-page-credentials.ts"
   },
   "dependencies": {
     "@nestjs/bullmq": "^11.0.5",

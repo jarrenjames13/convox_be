@@ -84,6 +84,40 @@ describe('validateEnvironment', () => {
     expect(environment.AGENT_PRESENCE_FRESHNESS_SECONDS).toBe(120);
   });
 
+  it('defaults Page credential encryption to the legacy key ID and accepts prior keys', () => {
+    expect(
+      validateEnvironment(requiredSecrets).PAGE_CREDENTIAL_ENCRYPTION_KEY_ID,
+    ).toBe('legacy');
+
+    const environment = validateEnvironment({
+      ...requiredSecrets,
+      PAGE_CREDENTIAL_ENCRYPTION_KEY_ID: 'key-v2',
+      PAGE_CREDENTIAL_PREVIOUS_ENCRYPTION_KEYS: JSON.stringify({
+        legacy: 'synthetic-previous-key-with-sufficient-entropy',
+      }),
+    });
+    expect(environment.PAGE_CREDENTIAL_ENCRYPTION_KEY_ID).toBe('key-v2');
+    expect(environment.PAGE_CREDENTIAL_PREVIOUS_ENCRYPTION_KEYS).toContain(
+      'legacy',
+    );
+  });
+
+  it('rejects malformed Page credential key maps without exposing key material', () => {
+    const secret = 'synthetic-previous-key-with-sufficient-entropy';
+    expect(() =>
+      validateEnvironment({
+        ...requiredSecrets,
+        PAGE_CREDENTIAL_PREVIOUS_ENCRYPTION_KEYS: secret,
+      }),
+    ).toThrow(/PAGE_CREDENTIAL_PREVIOUS_ENCRYPTION_KEYS/);
+    expect(() =>
+      validateEnvironment({
+        ...requiredSecrets,
+        PAGE_CREDENTIAL_PREVIOUS_ENCRYPTION_KEYS: secret,
+      }),
+    ).not.toThrow(secret);
+  });
+
   it('limits the timeout handoff to one through 168 hours', () => {
     expect(
       validateEnvironment({

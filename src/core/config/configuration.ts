@@ -84,6 +84,20 @@ const environmentSchema = z.object({
     (value) => (value === '' ? undefined : value),
     z.string().min(32).optional(),
   ),
+  PAGE_CREDENTIAL_ENCRYPTION_KEY_ID: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .default('legacy'),
+  ),
+  PAGE_CREDENTIAL_PREVIOUS_ENCRYPTION_KEYS: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .refine(isPreviousEncryptionKeyMap, 'Must be a JSON key map.')
+      .optional(),
+  ),
   CONVERSATION_REOPEN_WINDOW_HOURS: z.coerce.number().int().min(1).default(24),
   CONVERSATION_AUTO_REASSIGN_AFTER_HOURS: z.coerce
     .number()
@@ -105,6 +119,23 @@ const environmentSchema = z.object({
 export type Environment = z.infer<typeof environmentSchema> & {
   DATABASE_URL: string;
 };
+
+function isPreviousEncryptionKeyMap(value: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return false;
+    }
+    return Object.entries(parsed).every(
+      ([keyId, key]) =>
+        /^[A-Za-z0-9_-]{1,64}$/.test(keyId) &&
+        typeof key === 'string' &&
+        key.length >= 32,
+    );
+  } catch {
+    return false;
+  }
+}
 
 /** Validate settings without ever including secret values in validation errors. */
 export function validateEnvironment(

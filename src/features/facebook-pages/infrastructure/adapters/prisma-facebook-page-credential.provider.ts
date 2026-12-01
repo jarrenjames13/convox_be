@@ -24,7 +24,12 @@ export class PrismaFacebookPageCredentialProvider implements FacebookPageCredent
         metaPageId: true,
         isActive: true,
         credential: {
-          select: { encryptedToken: true, nonce: true, authTag: true },
+          select: {
+            keyId: true,
+            encryptedToken: true,
+            nonce: true,
+            authTag: true,
+          },
         },
       },
     });

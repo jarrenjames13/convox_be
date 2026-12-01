@@ -78,6 +78,7 @@ describe('PrismaFacebookPageCredentialProvider', () => {
           metaPageId,
           isActive: true,
           credential: {
+            keyId: encryptedCredential.keyId,
             encryptedToken: encryptedCredential.encryptedToken,
             nonce: encryptedCredential.nonce,
             authTag: encryptedCredential.authTag,
@@ -110,7 +111,12 @@ describe('PrismaFacebookPageCredentialProvider', () => {
         metaPageId: true,
         isActive: true,
         credential: {
-          select: { encryptedToken: true, nonce: true, authTag: true },
+          select: {
+            keyId: true,
+            encryptedToken: true,
+            nonce: true,
+            authTag: true,
+          },
         },
       },
     });

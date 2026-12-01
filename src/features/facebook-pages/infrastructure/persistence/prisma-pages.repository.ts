@@ -61,6 +61,7 @@ export class PrismaPagesRepository implements PagesRepository {
       where: { secretRef },
       select: {
         secretRef: true,
+        keyId: true,
         encryptedToken: true,
         nonce: true,
         authTag: true,

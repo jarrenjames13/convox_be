@@ -282,6 +282,7 @@ model FacebookPage {
 
 model PageCredential {
   secretRef      String        @id @map("secret_ref") @db.VarChar(128)
+  keyId          String        @default("legacy") @map("key_id") @db.VarChar(64)
   encryptedToken String        @map("encrypted_token") @db.Text
   nonce          String        @db.VarChar(32)
   authTag        String        @map("auth_tag") @db.VarChar(32)

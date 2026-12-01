@@ -33,6 +33,7 @@ export interface PageConfiguration {
 
 export interface PageCredentialRecord {
   secretRef: string;
+  keyId: string;
   encryptedToken: string;
   nonce: string;
   authTag: string;

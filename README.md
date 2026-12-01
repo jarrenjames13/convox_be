@@ -80,6 +80,7 @@ The versioned REST API is under `/api/v1`:
 - Audit history: `/audit-logs` (Admin/Super Admin only)
 
 The multipart media reply accepts JPEG (`.jpg`/`.jpeg`), PNG, GIF, MP4, and MP3 files up to 25 MB. Text and attachments are sent as separate messages. PDF and office document uploads are currently disabled.
+
 - Meta callback: `/webhooks/meta`
 
 Socket.IO clients connect to `/realtime` with an access token in the handshake `auth.token`. Room access is server-authorized against the current user and assignment.
@@ -97,5 +98,18 @@ This writes `docs/api/openapi.json` without connecting to PostgreSQL, Redis, or 
 ## Temporary development Facebook Page
 
 `META_PAGE_ID` and `META_PAGE_ACCESS_TOKEN` provide a local development/test fallback for one Page. Production ignores this fallback and requires the Page-specific credential record. Page tokens are encrypted with AES-256-GCM before their ciphertext is stored in PostgreSQL; keep `PAGE_CREDENTIAL_ENCRYPTION_KEY` in backend deployment secrets, separately from the database. Meta credentials are read only through the infrastructure credential provider and must not be logged or returned by API endpoints.
+
+### Rotating the Page credential encryption key
+
+Each stored Page credential records a non-secret key ID. To rotate the master key, first deploy the version that supports key IDs to every API and worker instance. Set a new high-entropy `PAGE_CREDENTIAL_ENCRYPTION_KEY`, a new unique `PAGE_CREDENTIAL_ENCRYPTION_KEY_ID`, and keep the old key in `PAGE_CREDENTIAL_PREVIOUS_ENCRYPTION_KEYS` as a JSON object keyed by its old ID. For example, when moving away from the default `legacy` key, use `{"legacy":"<old-key>"}`. Do not put key material in PostgreSQL, Git, or logs.
+
+With all credential-writing instances using the new active key, run the dry-run command and then its explicit apply mode against the intended database:
+
+```bash
+pnpm credentials:rekey-page-tokens
+pnpm credentials:rekey-page-tokens --apply
+```
+
+The dry run decrypts each record in memory to confirm all required keys are available but changes no rows. Apply re-encrypts credentials in batches and uses compare-and-swap updates so a concurrent Page token replacement is not overwritten. It prints counts only and can be safely rerun after interruption. Run the dry run again and confirm it reports zero records before removing the old key from the application key map. Keep a protected backup and the old key available throughout the recovery and rollback window. Verify credential reads after rotation before retiring recovery material.
 
 Configure `META_APP_ID`, `META_APP_SECRET`, and `META_WEBHOOK_VERIFY_TOKEN` for webhook ingestion. The public webhook callback is `/api/v1/webhooks/meta`; configure Meta to send webhook requests there after making the service reachable.
