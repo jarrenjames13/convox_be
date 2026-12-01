@@ -109,13 +109,13 @@ The requirements source is the workspace [Messenger round-robin plan](../../../d
 
 ## Slice 9 — Dashboard, Page Telemetry, and filtered Agent Handoffs report
 
-- [ ] Provide role-protected Dashboard, Page Telemetry, and Agent Handoffs screens and APIs; deny agent report access at the API.
-- [ ] Match shared legacy metrics for Page scope, date boundaries, response ranges, verified human reply sources, queue, and workload; keep live queue Page-scoped while period metrics follow date range.
-- [ ] Include unassigned work, Page health, and Page-level totals; unknown external senders appear only in Page totals unless attribution is verified.
-- [ ] Preserve reply history across transfers; count each timeout once against its original agent with the original threshold, excluding manual transfers and work still awaiting replacement.
-- [ ] Make the Timeout handoffs card open the filtered report with matching scope and total; verify report dates against synthetic `Facebook_` fixtures.
+- [x] Provide role-protected Dashboard, Page Telemetry, and Agent Handoffs screens and APIs; deny agent report access at the API.
+- [x] Match Page-scoped metrics, inclusive local dates, response ranges, verified human reply sources, live queue, and workload; keep live queue independent from the selected period.
+- [x] Include unassigned work, Page health, and Page-level totals; unknown external senders appear only in Page totals unless attribution is verified.
+- [x] Preserve reply history across transfers; count each timeout once against its original agent with the original threshold, excluding manual transfers and work still awaiting replacement.
+- [x] Make the Timeout handoffs card open the matching filtered report; verify report dates, time zones, 9 PM business-day boundary, and totals with synthetic fixtures.
 
-**Status:** Not started. **Tests/results:** pending. **External blockers:** verified source attribution and representative legacy fixtures may limit exact parity. **Implementation commits:** pending.
+**Status:** Implementation complete; isolated PostgreSQL and browser acceptance passed. **Tests/results:** backend typecheck, lint, build, OpenAPI generation, Prisma validation, and unit tests (23 suites / 120 tests) passed; analytics integration passed against isolated PostgreSQL (1 suite / 3 tests). Frontend typecheck, lint, and production build passed; report pages were emitted as lazy chunks. Browser acceptance with synthetic data showed the Dashboard totals and independent live queue, the Timeout handoffs link’s active date/time-zone filters and matching one-handoff total, Page Telemetry’s 1-day default and 9 PM option, Page health/history and response samples, plus an Alice-to-Bob timeout handoff with its saved 24-hour threshold. **External blockers:** production Messenger echo source attribution is not yet populated by webhook ingestion, so unverified Page sends remain unknown; representative legacy parity and live Meta/staging checks remain open. **Implementation commits:** backend `5329494b68d9dc31f819d34a949f3e1ef6c07e17`; frontend `c065b220c50d7f41cc69f3069ffa9911597663b2`.
 
 ## Slice 10 — Web acceptance and staging verification
 
