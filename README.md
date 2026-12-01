@@ -49,6 +49,25 @@ pnpm build
 
 Integration and E2E checks require the local PostgreSQL and Redis services. If their default host ports are occupied, launch Compose with alternate ports and set matching `DATABASE_URL` and `REDIS_URL` values for the test commands. E2E uses fake Meta credentials and mocks the Graph API request.
 
+## PostgreSQL-backed browser acceptance
+
+This opt-in acceptance runs the real frontend against a Nest test app, isolated PostgreSQL, and isolated Redis. The test app sends only through an in-memory Messenger mock. Use a dedicated local database whose name contains `test`, `e2e`, `roundrobin`, or `slice8`, plus a non-default Redis port and database index `1` or higher. The fixture rejects non-loopback services.
+
+Apply migrations to that isolated database, then start the fixture from this checkout:
+
+```bash
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55439/convox_slice8_test?schema=public \
+REDIS_URL=redis://127.0.0.1:56379/15 NODE_ENV=test pnpm test:browser:fixture
+```
+
+In another terminal, run from `convox_fe/`:
+
+```bash
+PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium pnpm test:e2e:postgres
+```
+
+The browser test signs in with a synthetic Agent, opens its assigned conversation, reloads a saved draft, sends a reply, and confirms one outbound row in PostgreSQL and one call to the fake Messenger. The fixture exposes diagnostics on loopback port `4011` and removes its synthetic records on shutdown; press Ctrl+C after the test finishes. It does not need Meta credentials or use the values from `.env`.
+
 ## API surface
 
 The versioned REST API is under `/api/v1`:

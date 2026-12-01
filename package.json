@@ -21,6 +21,7 @@
     "lint": "eslint \"{src,apps,libs,test,prisma}/**/*.ts\"",
     "test": "jest",
     "test:integration": "jest --config ./test/jest-integration.json --runInBand",
+    "test:browser:fixture": "ts-node --project tsconfig.test.json test/support/postgres-browser-acceptance-server.ts",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
