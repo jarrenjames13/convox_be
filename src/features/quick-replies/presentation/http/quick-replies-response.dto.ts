@@ -4,8 +4,14 @@ export class QuickReplyResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ format: 'uuid' })
-  pageId!: string;
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'Requested Page in the Inbox, or the original Page in the shared library when available.',
+  })
+  pageId!: string | null;
 
   @ApiProperty()
   title!: string;

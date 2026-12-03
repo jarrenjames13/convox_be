@@ -43,9 +43,10 @@ export class QuickRepliesController {
   constructor(private readonly quickReplies: QuickRepliesService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List quick replies for an authorized Page' })
+  @ApiOperation({ summary: 'List shared quick replies for an authorized Page' })
   @ApiResponse({ status: 200, type: QuickReplyListResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
   @ApiResponse({ status: 404, type: ApiErrorResponseDto })
   list(
     @Param('pageId', ParseUUIDPipe) pageId: string,
@@ -57,7 +58,7 @@ export class QuickRepliesController {
   @Post()
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permission.PagesManage)
-  @ApiOperation({ summary: 'Create a Page-scoped quick reply' })
+  @ApiOperation({ summary: 'Create a shared quick reply' })
   @ApiResponse({ status: 201, type: QuickReplyResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
@@ -75,7 +76,7 @@ export class QuickRepliesController {
   @Patch(':quickReplyId')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permission.PagesManage)
-  @ApiOperation({ summary: 'Update a Page-scoped quick reply' })
+  @ApiOperation({ summary: 'Update a shared quick reply' })
   @ApiResponse({ status: 200, type: QuickReplyResponseDto })
   @ApiResponse({ status: 400, type: ApiErrorResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
@@ -101,7 +102,7 @@ export class QuickRepliesController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permission.PagesManage)
-  @ApiOperation({ summary: 'Disable a Page-scoped quick reply' })
+  @ApiOperation({ summary: 'Disable a shared quick reply' })
   @ApiResponse({ status: 200, type: QuickReplyResponseDto })
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
   @ApiResponse({ status: 403, type: ApiErrorResponseDto })
@@ -114,6 +115,87 @@ export class QuickRepliesController {
   ) {
     return this.quickReplies.disable(
       pageId,
+      quickReplyId,
+      actor,
+      requestInfo(request),
+    );
+  }
+}
+
+@ApiTags('quick-replies')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@RequirePermissions(Permission.QuickRepliesManage)
+@Controller('v1/quick-replies')
+export class WorkspaceQuickRepliesController {
+  constructor(private readonly quickReplies: QuickRepliesService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'List the shared quick reply library' })
+  @ApiResponse({ status: 200, type: QuickReplyListResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  list(@CurrentUser() user: AuthenticatedUser) {
+    return this.quickReplies.list(undefined, user);
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Create a shared quick reply' })
+  @ApiResponse({ status: 201, type: QuickReplyResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  create(
+    @Body() dto: CreateQuickReplyDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() request: Request,
+  ) {
+    return this.quickReplies.create(
+      undefined,
+      dto,
+      actor,
+      requestInfo(request),
+    );
+  }
+
+  @Patch(':quickReplyId')
+  @ApiOperation({ summary: 'Update a shared quick reply' })
+  @ApiResponse({ status: 200, type: QuickReplyResponseDto })
+  @ApiResponse({ status: 400, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  update(
+    @Param('quickReplyId', ParseUUIDPipe) quickReplyId: string,
+    @Body() dto: UpdateQuickReplyDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() request: Request,
+  ) {
+    return this.quickReplies.update(
+      undefined,
+      quickReplyId,
+      dto,
+      actor,
+      requestInfo(request),
+    );
+  }
+
+  @Delete(':quickReplyId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Disable a shared quick reply' })
+  @ApiResponse({ status: 200, type: QuickReplyResponseDto })
+  @ApiResponse({ status: 401, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, type: ApiErrorResponseDto })
+  disable(
+    @Param('quickReplyId', ParseUUIDPipe) quickReplyId: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() request: Request,
+  ) {
+    return this.quickReplies.disable(
+      undefined,
       quickReplyId,
       actor,
       requestInfo(request),

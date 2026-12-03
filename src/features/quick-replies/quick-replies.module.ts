@@ -1,9 +1,12 @@
 import { Module } from '@nestjs/common';
 import { QuickRepliesService } from './application/quick-replies.service';
-import { QuickRepliesController } from './presentation/http/quick-replies.controller';
+import {
+  QuickRepliesController,
+  WorkspaceQuickRepliesController,
+} from './presentation/http/quick-replies.controller';
 
 @Module({
-  controllers: [QuickRepliesController],
+  controllers: [QuickRepliesController, WorkspaceQuickRepliesController],
   providers: [QuickRepliesService],
   exports: [QuickRepliesService],
 })

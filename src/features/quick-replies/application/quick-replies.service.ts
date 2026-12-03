@@ -18,30 +18,38 @@ const QUICK_REPLY_RESOURCE = 'page_quick_reply';
 export class QuickRepliesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(pageId: string, user: AuthenticatedUser) {
-    await this.assertCanReadPage(pageId, user);
-    const canManage = ROLE_PERMISSIONS[user.role].has(Permission.PagesManage);
+  async list(pageId: string | undefined, user: AuthenticatedUser) {
+    const canManagePages = ROLE_PERMISSIONS[user.role].has(
+      Permission.PagesManage,
+    );
+    if (pageId) await this.assertCanReadPage(pageId, user);
     const rows = await this.prisma.pageQuickReply.findMany({
-      where: {
-        pageId,
-        ...(canManage ? {} : { isEnabled: true }),
+      where: pageId && !canManagePages ? { isEnabled: true } : {},
+      select: {
+        id: true,
+        pageId: true,
+        title: true,
+        content: true,
+        isEnabled: true,
+        createdAt: true,
+        updatedAt: true,
       },
       orderBy: [{ title: 'asc' }, { id: 'asc' }],
     });
-    return { items: rows };
+    return { items: pageId ? rows.map((row) => ({ ...row, pageId })) : rows };
   }
 
   async create(
-    pageId: string,
+    pageId: string | undefined,
     input: CreateQuickReplyDto,
     actor: AuthenticatedUser,
     requestInfo: RequestInfo,
   ) {
-    await this.assertPageExists(pageId);
+    if (pageId) await this.assertPageExists(pageId);
     return this.prisma.$transaction(async (transaction) => {
       const quickReply = await transaction.pageQuickReply.create({
         data: {
-          pageId,
+          pageId: pageId ?? null,
           title: input.title,
           content: input.content,
           createdByUserId: actor.id,
@@ -54,7 +62,7 @@ export class QuickRepliesService {
           action: 'page.quick_reply.created',
           resourceType: QUICK_REPLY_RESOURCE,
           resourceId: quickReply.id,
-          metadata: { pageId, isEnabled: true },
+          metadata: { pageId: quickReply.pageId, isEnabled: true },
           ipAddress: requestInfo.ipAddress ?? null,
           userAgent: requestInfo.userAgent ?? null,
         },
@@ -64,7 +72,7 @@ export class QuickRepliesService {
   }
 
   async update(
-    pageId: string,
+    pageId: string | undefined,
     quickReplyId: string,
     input: UpdateQuickReplyDto,
     actor: AuthenticatedUser,
@@ -81,9 +89,10 @@ export class QuickRepliesService {
         HttpStatus.BAD_REQUEST,
       );
     }
+    if (pageId) await this.assertPageExists(pageId);
     return this.prisma.$transaction(async (transaction) => {
-      const current = await transaction.pageQuickReply.findFirst({
-        where: { id: quickReplyId, pageId },
+      const current = await transaction.pageQuickReply.findUnique({
+        where: { id: quickReplyId },
       });
       if (!current) throw quickReplyNotFound();
       const quickReply = await transaction.pageQuickReply.update({
@@ -103,7 +112,7 @@ export class QuickRepliesService {
           action: 'page.quick_reply.updated',
           resourceType: QUICK_REPLY_RESOURCE,
           resourceId: quickReply.id,
-          metadata: { pageId, isEnabled: quickReply.isEnabled },
+          metadata: { pageId: current.pageId, isEnabled: quickReply.isEnabled },
           ipAddress: requestInfo.ipAddress ?? null,
           userAgent: requestInfo.userAgent ?? null,
         },
@@ -113,14 +122,15 @@ export class QuickRepliesService {
   }
 
   async disable(
-    pageId: string,
+    pageId: string | undefined,
     quickReplyId: string,
     actor: AuthenticatedUser,
     requestInfo: RequestInfo,
   ) {
+    if (pageId) await this.assertPageExists(pageId);
     return this.prisma.$transaction(async (transaction) => {
-      const current = await transaction.pageQuickReply.findFirst({
-        where: { id: quickReplyId, pageId },
+      const current = await transaction.pageQuickReply.findUnique({
+        where: { id: quickReplyId },
       });
       if (!current) throw quickReplyNotFound();
       if (!current.isEnabled) return current;
@@ -134,7 +144,7 @@ export class QuickRepliesService {
           action: 'page.quick_reply.disabled',
           resourceType: QUICK_REPLY_RESOURCE,
           resourceId: quickReply.id,
-          metadata: { pageId, isEnabled: false },
+          metadata: { pageId: current.pageId, isEnabled: false },
           ipAddress: requestInfo.ipAddress ?? null,
           userAgent: requestInfo.userAgent ?? null,
         },
@@ -184,7 +194,7 @@ function pageNotFound() {
 function quickReplyNotFound() {
   return new ApplicationException(
     'QUICK_REPLY_NOT_FOUND',
-    'Quick reply not found for this Page.',
+    'Quick reply not found.',
     HttpStatus.NOT_FOUND,
   );
 }

@@ -310,20 +310,20 @@ model PageAgent {
 }
 
 model PageQuickReply {
-  id              String       @id @default(uuid()) @db.Uuid
-  pageId          String       @map("page_id") @db.Uuid
-  title           String       @db.VarChar(120)
-  content         String       @db.VarChar(2000)
-  isEnabled       Boolean      @default(true) @map("is_enabled")
-  createdByUserId String?      @map("created_by_user_id") @db.Uuid
-  updatedByUserId String?      @map("updated_by_user_id") @db.Uuid
-  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
-  page            FacebookPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
-  createdBy       User?        @relation("QuickReplyCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  updatedBy       User?        @relation("QuickReplyUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  id              String        @id @default(uuid()) @db.Uuid
+  pageId          String?       @map("page_id") @db.Uuid
+  title           String        @db.VarChar(120)
+  content         String        @db.VarChar(2000)
+  isEnabled       Boolean       @default(true) @map("is_enabled")
+  createdByUserId String?       @map("created_by_user_id") @db.Uuid
+  updatedByUserId String?       @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  page            FacebookPage? @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  createdBy       User?         @relation("QuickReplyCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updatedBy       User?         @relation("QuickReplyUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
 
-  @@index([pageId, isEnabled, title])
+  @@index([isEnabled, title])
   @@map("page_quick_replies")
 }
 

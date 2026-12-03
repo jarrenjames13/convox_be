@@ -15,7 +15,9 @@ describe('QuickRepliesService', () => {
       page: { id: pageId, isActive: true },
       membership: { isEnabled: true },
     });
-    harness.mocks.pageQuickReplyFindMany.mockResolvedValue([reply()]);
+    harness.mocks.pageQuickReplyFindMany.mockResolvedValue([
+      { ...reply(), pageId: 'other-page' },
+    ]);
     const service = new QuickRepliesService(harness.prisma);
 
     const result = await service.list(pageId, user(UserRole.AGENT, agentId));
@@ -25,10 +27,9 @@ describe('QuickRepliesService', () => {
       where: { pageId_agentId: { pageId, agentId } },
       select: { isEnabled: true },
     });
-    expect(harness.mocks.pageQuickReplyFindMany).toHaveBeenCalledWith({
-      where: { pageId, isEnabled: true },
-      orderBy: [{ title: 'asc' }, { id: 'asc' }],
-    });
+    expect(harness.mocks.pageQuickReplyFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { isEnabled: true } }),
+    );
   });
 
   it('hides Page existence from an agent after membership is revoked', async () => {
@@ -44,31 +45,50 @@ describe('QuickRepliesService', () => {
     expect(harness.mocks.pageQuickReplyFindMany).not.toHaveBeenCalled();
   });
 
-  it('lets a Page manager inspect enabled and disabled replies', async () => {
-    const disabled = { ...reply(), isEnabled: false };
+  it('requires authorized active Page context for an agent to use replies in the inbox', async () => {
     const harness = makeHarness({
       page: { id: pageId, isActive: false },
+      membership: { isEnabled: true },
     });
-    harness.mocks.pageQuickReplyFindMany.mockResolvedValue([reply(), disabled]);
     const service = new QuickRepliesService(harness.prisma);
+    const actor = user(UserRole.AGENT, agentId);
 
-    const result = await service.list(pageId, user(UserRole.ADMIN, adminId));
-
-    expect(result.items).toEqual([reply(), disabled]);
-    expect(harness.mocks.pageQuickReplyFindMany).toHaveBeenCalledWith({
-      where: { pageId },
-      orderBy: [{ title: 'asc' }, { id: 'asc' }],
+    await expect(service.list(pageId, actor)).rejects.toMatchObject({
+      code: 'FACEBOOK_PAGE_NOT_FOUND',
     });
+    expect(harness.mocks.pageQuickReplyFindMany).not.toHaveBeenCalled();
   });
 
-  it('creates a Page-scoped reply and audits only the Page and resource state', async () => {
+  it.each([UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.AGENT])(
+    'lets %s inspect enabled and disabled replies',
+    async (role) => {
+      const disabled = { ...reply(), isEnabled: false };
+      const harness = makeHarness({
+        page: { id: pageId, isActive: false },
+      });
+      harness.mocks.pageQuickReplyFindMany.mockResolvedValue([
+        reply(),
+        disabled,
+      ]);
+      const service = new QuickRepliesService(harness.prisma);
+
+      const result = await service.list(undefined, user(role, adminId));
+
+      expect(result.items).toEqual([reply(), disabled]);
+      expect(harness.mocks.pageQuickReplyFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: {} }),
+      );
+    },
+  );
+
+  it('creates a shared reply without a Page and audits the resource state', async () => {
     const harness = makeHarness({ page: { id: pageId, isActive: true } });
-    const created = reply();
+    const created = { ...reply(), pageId: null };
     harness.transaction.pageQuickReply.create.mockResolvedValue(created);
     const service = new QuickRepliesService(harness.prisma);
 
     const result = await service.create(
-      pageId,
+      undefined,
       { title: 'Greeting', content: 'Hello there' },
       user(UserRole.ADMIN, adminId),
       { ipAddress: '127.0.0.1', userAgent: 'Synthetic test' },
@@ -77,7 +97,7 @@ describe('QuickRepliesService', () => {
     expect(result).toEqual(created);
     expect(harness.transaction.pageQuickReply.create).toHaveBeenCalledWith({
       data: {
-        pageId,
+        pageId: null,
         title: 'Greeting',
         content: 'Hello there',
         createdByUserId: adminId,
@@ -90,16 +110,16 @@ describe('QuickRepliesService', () => {
         action: 'page.quick_reply.created',
         resourceType: 'page_quick_reply',
         resourceId: replyId,
-        metadata: { pageId, isEnabled: true },
+        metadata: { pageId: null, isEnabled: true },
         ipAddress: '127.0.0.1',
         userAgent: 'Synthetic test',
       },
     });
   });
 
-  it('updates and disables only a reply owned by the selected Page', async () => {
+  it('updates and disables a workspace reply', async () => {
     const harness = makeHarness({ page: { id: pageId, isActive: true } });
-    harness.transaction.pageQuickReply.findFirst.mockResolvedValue(reply());
+    harness.transaction.pageQuickReply.findUnique.mockResolvedValue(reply());
     harness.transaction.pageQuickReply.update.mockResolvedValue({
       ...reply(),
       isEnabled: false,
@@ -122,7 +142,7 @@ describe('QuickRepliesService', () => {
       },
     );
 
-    harness.transaction.pageQuickReply.findFirst.mockResolvedValue(reply());
+    harness.transaction.pageQuickReply.findUnique.mockResolvedValue(reply());
     const disabled = await service.disable(
       pageId,
       replyId,
@@ -139,9 +159,9 @@ describe('QuickRepliesService', () => {
     );
   });
 
-  it('rejects an empty update and prevents cross-Page access', async () => {
+  it('rejects an empty update and reports a missing reply', async () => {
     const harness = makeHarness({ page: { id: pageId, isActive: true } });
-    harness.transaction.pageQuickReply.findFirst.mockResolvedValue(null);
+    harness.transaction.pageQuickReply.findUnique.mockResolvedValue(null);
     const service = new QuickRepliesService(harness.prisma);
 
     await expect(
@@ -161,7 +181,7 @@ function makeHarness(input: {
   const transaction = {
     pageQuickReply: {
       create: jest.fn(),
-      findFirst: jest.fn(),
+      findUnique: jest.fn(),
       update: jest.fn(),
     },
     auditLog: { create: jest.fn().mockResolvedValue(undefined) },
