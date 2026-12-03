@@ -43,6 +43,7 @@ export class PrismaAgentsRepository implements AgentRepository {
 
   list(): Promise<AgentView[]> {
     return this.prisma.agentProfile.findMany({
+      where: { user: { role: 'AGENT' } },
       select: safeAgentSelection,
       orderBy: { user: { fullName: 'asc' } },
     });
@@ -50,7 +51,7 @@ export class PrismaAgentsRepository implements AgentRepository {
 
   findById(id: string): Promise<AgentView | null> {
     return this.prisma.agentProfile.findUnique({
-      where: { userId: id },
+      where: { userId: id, user: { role: 'AGENT' } },
       select: safeAgentSelection,
     });
   }
@@ -94,7 +95,7 @@ export class PrismaAgentsRepository implements AgentRepository {
   update(input: UpdateAgentInput): Promise<AgentView | null> {
     return this.prisma.$transaction(async (transaction) => {
       const profile = await transaction.agentProfile.findUnique({
-        where: { userId: input.id },
+        where: { userId: input.id, user: { role: 'AGENT' } },
       });
       if (!profile) return null;
       await transaction.user.update({
@@ -140,7 +141,7 @@ export class PrismaAgentsRepository implements AgentRepository {
   }> {
     return this.prisma.$transaction(async (transaction) => {
       const profile = await transaction.agentProfile.findUnique({
-        where: { userId: input.id },
+        where: { userId: input.id, user: { role: 'AGENT' } },
       });
       if (!profile) return { agent: null, changes: [] };
       let changes: import('../../../assignments/application/assignment-repository.port').AssignmentChangeEvent[] =
@@ -163,7 +164,10 @@ export class PrismaAgentsRepository implements AgentRepository {
       }
       await transaction.user.update({
         where: { id: input.id },
-        data: { isActive: input.isActive },
+        data: {
+          isActive: input.isActive,
+          sessionVersion: input.isActive ? undefined : { increment: 1 },
+        },
       });
       if (!input.isActive) {
         await transaction.refreshToken.updateMany({

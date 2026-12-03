@@ -78,6 +78,14 @@ export class AgentsController {
     });
   }
 
+  @Get('me/presence')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Read the current agent presence and availability' })
+  @ApiResponse({ status: 200, type: AgentSummaryResponseDto })
+  getMyPresence(@CurrentUser() user: AuthenticatedUser) {
+    return this.agents.get(user.id);
+  }
+
   @Patch('me/presence')
   @ApiOperation({
     summary: 'Update the current agent presence and availability',

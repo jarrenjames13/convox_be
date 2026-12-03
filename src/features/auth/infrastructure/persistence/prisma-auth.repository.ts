@@ -8,6 +8,20 @@ import {
   RotationResult,
 } from '../../application/auth-repository.port';
 
+const identityFields = {
+  id: true,
+  username: true,
+  email: true,
+  firstName: true,
+  lastName: true,
+  fullName: true,
+  preferredName: true,
+  role: true,
+  isActive: true,
+  mustChangePassword: true,
+  sessionVersion: true,
+} as const;
+
 @Injectable()
 export class PrismaAuthRepository implements AuthRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -66,8 +80,18 @@ export class PrismaAuthRepository implements AuthRepository {
     });
   }
 
-  async createRefreshToken(input: RefreshTokenRecordInput): Promise<void> {
-    await this.prisma.$transaction(async (transaction) => {
+  createRefreshToken(
+    input: RefreshTokenRecordInput,
+    expectedSessionVersion: number,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT id FROM users WHERE id = ${input.userId}::uuid FOR UPDATE`;
+      const user = await transaction.user.findUnique({
+        where: { id: input.userId },
+        select: { isActive: true, sessionVersion: true },
+      });
+      if (!user?.isActive || user.sessionVersion !== expectedSessionVersion)
+        return false;
       await transaction.refreshToken.create({
         data: {
           userId: input.userId,
@@ -86,6 +110,7 @@ export class PrismaAuthRepository implements AuthRepository {
           resourceId: input.userId,
         },
       });
+      return true;
     });
   }
 
@@ -192,6 +217,79 @@ export class PrismaAuthRepository implements AuthRepository {
           resourceType: 'user',
           resourceId: token.userId,
         },
+      });
+    });
+  }
+
+  updateProfile(
+    input: Parameters<AuthRepository['updateProfile']>[0],
+  ): Promise<AuthIdentity | null> {
+    const { userId, expectedSessionVersion, expectedEmail, ...profile } = input;
+    return this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.user.updateMany({
+        where: {
+          id: userId,
+          isActive: true,
+          mustChangePassword: false,
+          sessionVersion: expectedSessionVersion,
+          email: expectedEmail,
+        },
+        data: profile,
+      });
+      if (updated.count !== 1) return null;
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: userId,
+          action: 'user.profile_updated',
+          resourceType: 'user',
+          resourceId: userId,
+        },
+      });
+      return transaction.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: identityFields,
+      });
+    });
+  }
+
+  changePassword(
+    input: Parameters<AuthRepository['changePassword']>[0],
+  ): Promise<AuthIdentity | null> {
+    const {
+      userId,
+      expectedSessionVersion,
+      passwordHash,
+      changedAt,
+      refreshToken,
+    } = input;
+    return this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.user.updateMany({
+        where: {
+          id: userId,
+          isActive: true,
+          mustChangePassword: false,
+          sessionVersion: expectedSessionVersion,
+        },
+        data: { passwordHash, sessionVersion: { increment: 1 } },
+      });
+      if (updated.count !== 1) return null;
+
+      await transaction.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: changedAt },
+      });
+      await transaction.refreshToken.create({ data: refreshToken });
+      await transaction.auditLog.create({
+        data: {
+          actorUserId: userId,
+          action: 'user.password_changed',
+          resourceType: 'user',
+          resourceId: userId,
+        },
+      });
+      return transaction.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: identityFields,
       });
     });
   }

@@ -98,7 +98,9 @@ export class UpdateAdminDto {
 @Controller('v1/users/admins')
 export class UsersController {
   constructor(private readonly users: UsersService) {}
-  @Get() list() {
+  @Get()
+  @ApiResponse({ status: 200, type: AdminCreatedUserDto, isArray: true })
+  list() {
     return this.users.listAdmins();
   }
   @Post()
@@ -107,7 +109,9 @@ export class UsersController {
   create(@Body() dto: CreateAdminDto, @CurrentUser() actor: AuthenticatedUser) {
     return this.users.createAdmin({ ...dto, actorId: actor.id });
   }
-  @Patch(':id') update(
+  @Patch(':id')
+  @ApiResponse({ status: 200, type: AdminCreatedUserDto })
+  update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateAdminDto,
     @CurrentUser() actor: AuthenticatedUser,

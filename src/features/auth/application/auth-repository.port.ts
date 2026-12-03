@@ -41,7 +41,27 @@ export interface AuthRepository {
   ): Promise<AuthCredentials | null>;
   findCredentialsById(userId: string): Promise<AuthCredentials | null>;
   updateLastLogin(userId: string, at: Date): Promise<void>;
-  createRefreshToken(input: RefreshTokenRecordInput): Promise<void>;
+  createRefreshToken(
+    input: RefreshTokenRecordInput,
+    expectedSessionVersion: number,
+  ): Promise<boolean>;
+  updateProfile(input: {
+    userId: string;
+    expectedSessionVersion: number;
+    expectedEmail: string | null;
+    firstName: string;
+    lastName: string | null;
+    fullName: string;
+    preferredName: string | null;
+    email: string;
+  }): Promise<AuthIdentity | null>;
+  changePassword(input: {
+    userId: string;
+    expectedSessionVersion: number;
+    passwordHash: string;
+    changedAt: Date;
+    refreshToken: RefreshTokenRecordInput;
+  }): Promise<AuthIdentity | null>;
   rotateRefreshToken(input: {
     currentHash: string;
     next: Omit<RefreshTokenRecordInput, 'userId' | 'familyId'>;

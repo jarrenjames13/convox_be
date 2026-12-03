@@ -59,12 +59,14 @@ export class PrismaUsersRepository implements UsersRepository {
       });
       if (!found) return null;
       const admin = await tx.user.update({
-        where: { id: input.id },
+        where: { id: input.id, role: 'ADMIN' },
         data: {
           firstName: input.firstName,
           lastName: input.lastName,
           fullName: input.fullName,
           isActive: input.isActive,
+          sessionVersion:
+            input.isActive === false ? { increment: 1 } : undefined,
         },
         select: profileSelect,
       });

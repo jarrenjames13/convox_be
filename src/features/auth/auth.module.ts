@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthController } from './presentation/http/auth.controller';
+import { LoginRateLimiter } from './infrastructure/login-rate-limiter';
 import { AuthService } from './application/auth.service';
 import { AUTH_REPOSITORY } from './application/auth-repository.port';
 import { PrismaAuthRepository } from './infrastructure/persistence/prisma-auth.repository';
@@ -14,6 +15,7 @@ import { PrismaFacebookAuthRepository } from './infrastructure/persistence/prism
   controllers: [AuthController, FacebookOAuthController],
   providers: [
     AuthService,
+    LoginRateLimiter,
     PrismaAuthRepository,
     { provide: AUTH_REPOSITORY, useExisting: PrismaAuthRepository },
     FacebookOAuthService,

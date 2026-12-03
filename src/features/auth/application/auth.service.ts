@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpStatus,
   Inject,
   Injectable,
@@ -36,7 +37,21 @@ export interface TokenResponse {
   user: PublicAuthIdentity;
 }
 
-export interface OnboardingInput {
+interface PasswordChange {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+interface ProfileChange {
+  firstName: string;
+  lastName: string;
+  preferredName: string;
+  email: string;
+  currentPassword?: string;
+}
+
+export interface OnboardingInput extends PasswordChange {
   userId: string;
   firstName?: string;
   lastName?: string;
@@ -44,9 +59,6 @@ export interface OnboardingInput {
   fullName?: string;
   preferredName?: string;
   email: string;
-  currentPassword: string;
-  newPassword: string;
-  confirmPassword: string;
 }
 
 export interface FacebookLinkSessionState {
@@ -145,17 +157,8 @@ export class AuthService {
       .catch(() => false);
     if (!currentPasswordValid)
       throw new UnauthorizedException('Current password is incorrect.');
-    if (input.newPassword !== input.confirmPassword)
-      throw new BadRequestException(
-        'New password confirmation does not match.',
-      );
-    if (input.newPassword === input.currentPassword)
-      throw new BadRequestException(
-        'New password must differ from current password.',
-      );
+    validatePasswordChange(input);
     const name = onboardingName(input);
-    if (!isPasswordCompliant(input.newPassword))
-      throw new BadRequestException(PASSWORD_RULE_MESSAGE);
 
     const completedAt = new Date();
     const rawRefreshToken = this.newOpaqueToken();
@@ -213,6 +216,109 @@ export class AuthService {
     };
   }
 
+  async updateOwnProfile(
+    userId: string,
+    input: ProfileChange,
+  ): Promise<PublicAuthIdentity> {
+    const current = await this.repository.findCredentialsById(userId);
+    if (!current?.isActive || current.mustChangePassword)
+      throw new UnauthorizedException();
+
+    const firstName = input.firstName.trim();
+    const lastName = input.lastName.trim() || null;
+    const fullName = composeFullName(firstName, lastName);
+    if (!firstName || !fullName || fullName.length > 160) {
+      throw new BadRequestException(
+        'Enter a first name and keep the full name within 160 characters.',
+      );
+    }
+    const email = input.email.trim().toLowerCase();
+    if (email !== current.email?.toLowerCase()) {
+      await this.confirmCurrentPassword(
+        current.passwordHash,
+        input.currentPassword,
+      );
+    }
+
+    try {
+      const updated = await this.repository.updateProfile({
+        userId,
+        expectedSessionVersion: current.sessionVersion,
+        expectedEmail: current.email,
+        firstName,
+        lastName,
+        fullName,
+        preferredName: input.preferredName.trim() || null,
+        email,
+      });
+      if (!updated)
+        throw new ConflictException(
+          'The account changed. Reload and try again.',
+        );
+      return toPublicIdentity(updated);
+    } catch (error) {
+      if (isUniqueConstraintError(error))
+        throw new ConflictException(
+          'An account with this email already exists.',
+        );
+      throw error;
+    }
+  }
+
+  async changeOwnPassword(
+    userId: string,
+    input: PasswordChange,
+    metadata: RequestMetadata,
+  ): Promise<TokenResponse> {
+    validatePasswordChange(input);
+    const current = await this.repository.findCredentialsById(userId);
+    if (!current?.isActive || current.mustChangePassword)
+      throw new UnauthorizedException();
+    await this.confirmCurrentPassword(
+      current.passwordHash,
+      input.currentPassword,
+    );
+
+    const refreshToken = this.newOpaqueToken();
+    const accessToken = await this.signAccessToken({
+      ...current,
+      sessionVersion: current.sessionVersion + 1,
+    });
+    const updated = await this.repository.changePassword({
+      userId,
+      expectedSessionVersion: current.sessionVersion,
+      passwordHash: await argon2.hash(input.newPassword),
+      changedAt: new Date(),
+      refreshToken: this.makeRefreshRecord(
+        userId,
+        refreshToken,
+        randomUUID(),
+        metadata,
+      ),
+    });
+    if (!updated)
+      throw new ConflictException(
+        'The account changed. Sign in and try again.',
+      );
+
+    return {
+      accessToken,
+      refreshToken,
+      tokenType: 'Bearer',
+      expiresIn: this.accessTokenTtlSeconds,
+      user: toPublicIdentity(updated),
+    };
+  }
+
+  private async confirmCurrentPassword(hash: string, password?: string) {
+    if (
+      !password ||
+      !(await argon2.verify(hash, password).catch(() => false))
+    ) {
+      throw new ForbiddenException('Current password is incorrect or missing.');
+    }
+  }
+
   async logout(rawToken: string): Promise<void> {
     await this.repository.revokeRefreshTokenFamily(
       this.hashToken(rawToken),
@@ -245,9 +351,11 @@ export class AuthService {
     metadata: RequestMetadata,
   ): Promise<TokenResponse> {
     const refreshToken = this.newOpaqueToken();
-    await this.repository.createRefreshToken(
+    const created = await this.repository.createRefreshToken(
       this.makeRefreshRecord(user.id, refreshToken, familyId, metadata),
+      user.sessionVersion,
     );
+    if (!created) throw new UnauthorizedException();
     return {
       accessToken: await this.signAccessToken(user),
       refreshToken,
@@ -295,6 +403,17 @@ export class AuthService {
       ipAddress: metadata.ipAddress?.slice(0, 64),
     };
   }
+}
+
+function validatePasswordChange(input: PasswordChange): void {
+  if (input.newPassword !== input.confirmPassword)
+    throw new BadRequestException('New password confirmation does not match.');
+  if (input.newPassword === input.currentPassword)
+    throw new BadRequestException(
+      'New password must differ from current password.',
+    );
+  if (!isPasswordCompliant(input.newPassword))
+    throw new BadRequestException(PASSWORD_RULE_MESSAGE);
 }
 
 function isPasswordCompliant(password: string): boolean {
