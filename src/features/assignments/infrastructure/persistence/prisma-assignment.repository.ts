@@ -275,6 +275,7 @@ export class PrismaAssignmentRepository implements AssignmentRepository {
       previousAgentId: string;
       expectedAssignmentVersion: number;
       assignedAt: Date;
+      reconsiderPreviousAgent?: boolean;
     },
   ): Promise<AssignmentResult> {
     const target = await transaction.conversation.findUnique({
@@ -326,8 +327,11 @@ export class PrismaAssignmentRepository implements AssignmentRepository {
     const selection = await this.selectEligibleAgent(
       transaction,
       conversation.pageId,
-      input.previousAgentId,
+      input.reconsiderPreviousAgent ? null : input.previousAgentId,
     );
+    const reason = input.reconsiderPreviousAgent
+      ? 'REOPEN_RETENTION_EXPIRED'
+      : 'REOPEN_AGENT_INELIGIBLE';
     const nextVersion = input.expectedAssignmentVersion + 1;
     await this.cancelOpenDeadline(transaction, conversation.id);
     if (!selection.agent) {
@@ -347,7 +351,7 @@ export class PrismaAssignmentRepository implements AssignmentRepository {
           resourceId: conversation.id,
           metadata: {
             agentId: input.previousAgentId,
-            reason: 'REOPEN_AGENT_INELIGIBLE',
+            reason,
             result: 'unassigned',
           } satisfies Prisma.InputJsonValue,
         },
@@ -386,7 +390,7 @@ export class PrismaAssignmentRepository implements AssignmentRepository {
         fromAgentId: input.previousAgentId,
         toAgentId: selection.agent.agentId,
         assignmentType: AssignmentType.ROUND_ROBIN,
-        reason: 'REOPEN_AGENT_INELIGIBLE',
+        reason,
         assignmentVersion: nextVersion,
       },
     });
@@ -400,7 +404,10 @@ export class PrismaAssignmentRepository implements AssignmentRepository {
       selection.agent.agentId,
     );
     await insertRealtimeOutboxEvent(transaction, {
-      eventName: 'conversation.reassigned',
+      eventName:
+        selection.agent.agentId === input.previousAgentId
+          ? 'conversation.assigned'
+          : 'conversation.reassigned',
       conversationId: conversation.id,
       payload: {
         conversationId: conversation.id,

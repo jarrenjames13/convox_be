@@ -30,7 +30,10 @@ describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
   );
   const assignments = new PrismaAssignmentRepository(
     prisma,
-    new ConfigService({ AGENT_PRESENCE_FRESHNESS_SECONDS: '120' }),
+    new ConfigService({
+      AGENT_PRESENCE_FRESHNESS_SECONDS: 120,
+      CONVERSATION_AUTO_REASSIGN_AFTER_HOURS: 24,
+    }),
   );
   const incoming = new PrismaIncomingMessageRepository(prisma, assignments, {
     getOrThrow: () => 24,
@@ -894,7 +897,7 @@ describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
     });
   });
 
-  it('starts a new round-robin conversation when the resolved reopen window has expired', async () => {
+  it('reopens the same conversation through round robin after the owner retention window', async () => {
     const contact = await prisma.contact.create({
       data: { pageId, metaPsid: `psid-${suffix}-reopen-old` },
     });
@@ -918,15 +921,16 @@ describe('conversation assignment and Meta ingestion (PostgreSQL)', () => {
     );
 
     expect(result.duplicate).toBe(false);
-    if (result.duplicate) throw new Error('Expected a new conversation.');
-    expect(result.conversationId).not.toBe(oldConversation.id);
-    expect(result.createdConversation).toBe(true);
+    if (result.duplicate)
+      throw new Error('Expected the resolved conversation to reopen.');
+    expect(result.conversationId).toBe(oldConversation.id);
+    expect(result.createdConversation).toBe(false);
     expect(result.assignedAgentId).toBeTruthy();
     expect(
       await prisma.conversation.findUniqueOrThrow({
         where: { id: oldConversation.id },
       }),
-    ).toMatchObject({ status: ConversationStatus.RESOLVED });
+    ).toMatchObject({ status: ConversationStatus.ASSIGNED });
   });
 
   it('records manual assignment and audit atomically without changing the round-robin cursor', async () => {

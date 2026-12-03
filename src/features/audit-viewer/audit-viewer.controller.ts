@@ -23,6 +23,14 @@ import { AuditLogListResponseDto } from './audit-viewer.response.dto';
 export class AuditViewerController {
   constructor(private readonly auditViewer: AuditViewerService) {}
 
+  @Get('reply-classification')
+  @ApiOperation({
+    summary: 'Review echo classifier performance on manually labeled replies',
+  })
+  replyClassification() {
+    return this.auditViewer.replyClassification();
+  }
+
   @Get()
   @ApiOperation({
     summary: 'Read a redacted, cursor-paginated audit event history',

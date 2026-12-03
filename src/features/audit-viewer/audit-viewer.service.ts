@@ -1,3 +1,4 @@
+import { CONVERSATION_OUTCOMES } from '../conversations/domain/status-transition';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/database/prisma.service';
@@ -26,6 +27,9 @@ const SAFE_METADATA_STATUS_FIELDS = new Set([
   'mode',
   'platform',
   'previousStatus',
+  'previousVerdict',
+  'agentVerdict',
+  'ruleVerdict',
   'nextStatus',
   'result',
   'status',
@@ -35,6 +39,7 @@ const SAFE_METADATA_STATUS_FIELDS = new Set([
 const SAFE_REASON_CODES = new Set([
   'REPLY_TIMEOUT',
   'REOPEN_AGENT_INELIGIBLE',
+  'REOPEN_RETENTION_EXPIRED',
   'MEMBERSHIP_REMOVED',
   'ACCOUNT_DISABLED',
   'NO_ELIGIBLE_AGENT',
@@ -57,6 +62,66 @@ const SAFE_METADATA_NUMBER_FIELDS = new Set([
 @Injectable()
 export class AuditViewerService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async replyClassification() {
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        code: string;
+        reviewed: number;
+        automaticPredictions: number;
+        truePositives: number;
+        automatedLabels: number;
+        overrides: number;
+        overrideActions: number;
+      }>
+    >`
+      WITH latest AS (
+        SELECT DISTINCT ON (resource_id) metadata
+        FROM audit_logs
+        WHERE action = 'message.external_reply_classified' AND resource_id IS NOT NULL
+        ORDER BY resource_id, created_at DESC, id DESC
+      ), labeled AS (
+        SELECT metadata FROM latest WHERE metadata->>'agentVerdict' IN ('human', 'automated')
+      ), override_actions AS (
+        SELECT action_reason.code, COUNT(*)::int AS count
+        FROM audit_logs a
+        CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(a.metadata->'classificationReasons', '[]'::jsonb)) AS action_reason(code)
+        WHERE a.action = 'message.external_reply_classified'
+          AND a.metadata->>'ruleVerdict' = 'automated' AND a.metadata->>'agentVerdict' = 'human'
+          AND a.metadata->>'previousVerdict' = 'automated'
+        GROUP BY action_reason.code
+      )
+      SELECT reason.code, COUNT(*)::int AS reviewed,
+        COUNT(*) FILTER (WHERE metadata->>'ruleVerdict' = 'automated')::int AS "automaticPredictions",
+        COUNT(*) FILTER (WHERE metadata->>'ruleVerdict' = 'automated' AND metadata->>'agentVerdict' = 'automated')::int AS "truePositives",
+        (SELECT COUNT(*)::int FROM labeled WHERE metadata->>'agentVerdict' = 'automated') AS "automatedLabels",
+        COUNT(*) FILTER (WHERE metadata->>'ruleVerdict' = 'automated' AND metadata->>'agentVerdict' = 'human')::int AS overrides,
+        COALESCE((SELECT count FROM override_actions WHERE code = reason.code), 0) AS "overrideActions"
+      FROM labeled
+      CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(metadata->'classificationReasons', '[]'::jsonb)) AS reason(code)
+      GROUP BY reason.code
+      ORDER BY reason.code
+    `;
+    return {
+      items: rows.map((row) => {
+        const overrideRate = row.automaticPredictions
+          ? row.overrides / row.automaticPredictions
+          : null;
+        return {
+          code: row.code,
+          reviewed: row.reviewed,
+          overrides: row.overrideActions,
+          precision: row.automaticPredictions
+            ? row.truePositives / row.automaticPredictions
+            : null,
+          recall: row.automatedLabels
+            ? row.truePositives / row.automatedLabels
+            : null,
+          flagged: overrideRate !== null && overrideRate > 0.05,
+        };
+      }),
+    };
+  }
 
   async list(query: AuditLogListQueryDto) {
     const limit = Math.min(100, Math.max(1, query.limit || 50));
@@ -139,6 +204,13 @@ export function projectSafeMetadata(
       ) {
         result[key] = entry;
       }
+      continue;
+    }
+    if (
+      key === 'outcome' &&
+      CONVERSATION_OUTCOMES.some((outcome) => outcome === entry)
+    ) {
+      result.outcome = String(entry);
       continue;
     }
     if (key === 'reason') {
