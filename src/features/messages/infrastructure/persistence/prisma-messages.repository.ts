@@ -1,7 +1,9 @@
+import { classifyStoredEcho } from './echo-classification';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { ApplicationException } from '../../../../core/common/application.exception';
 import { PrismaService } from '../../../../core/database/prisma.service';
+import { replyOrigin } from '../../domain/reply-origin';
 import type { MessagesRepository } from '../../application/messages-repository.port';
 
 @Injectable()
@@ -88,6 +90,7 @@ export class PrismaMessagesRepository implements MessagesRepository {
         messageType: true,
         content: true,
         metadata: true,
+        replyClassification: true,
         sentAt: true,
         deliveredAt: true,
         readAt: true,
@@ -96,8 +99,104 @@ export class PrismaMessagesRepository implements MessagesRepository {
     });
     const hasMore = rows.length > input.limit;
     const items = hasMore ? rows.slice(0, input.limit) : rows;
+    const classified = await Promise.all(
+      items.map(
+        async ({ replyClassification, metadata, ...message }) => {
+          const origin = replyOrigin({ ...message, metadata });
+          const stored =
+            replyClassification &&
+            typeof replyClassification === 'object' &&
+            !Array.isArray(replyClassification)
+              ? replyClassification
+              : undefined;
+          const classification =
+            origin === 'unverified'
+              ? stored?.classificationSource === 'agent' ||
+                stored?.replyOrigin === 'automated'
+                ? stored
+                : await classifyStoredEcho(
+                    this.prisma,
+                    input.conversationId,
+                    { ...message, metadata },
+                    cutoffAt,
+                  )
+              : stored;
+          const { rawMetaEcho, ...safeMetadata } =
+            metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+              ? metadata
+              : {};
+          const echo =
+            rawMetaEcho &&
+            typeof rawMetaEcho === 'object' &&
+            !Array.isArray(rawMetaEcho)
+              ? rawMetaEcho.message
+              : null;
+          const appId =
+            echo && typeof echo === 'object' && !Array.isArray(echo)
+              ? echo.app_id
+              : null;
+          return {
+            ...message,
+            metadata: metadata === null ? null : safeMetadata,
+            replyOrigin:
+              classification?.replyOrigin ??
+              (origin === 'unverified' ? 'unknown' : origin),
+            replyClassification: classification,
+            ...(input.actor.role !== UserRole.AGENT && rawMetaEcho
+              ? {
+                  echoDiagnostics: {
+                    isEcho: true,
+                    appId:
+                      typeof appId === 'string' || typeof appId === 'number'
+                        ? String(appId)
+                        : null,
+                  },
+                }
+              : {}),
+          };
+        },
+      ),
+    );
+    const confirmerIds = [
+      ...new Set(
+        classified.flatMap(({ replyClassification }) => {
+          const id =
+            replyClassification && 'classifiedByAgentId' in replyClassification
+              ? replyClassification.classifiedByAgentId
+              : undefined;
+          return typeof id === 'string' ? [id] : [];
+        }),
+      ),
+    ];
+    const confirmers = confirmerIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: confirmerIds } },
+          select: { id: true, fullName: true, username: true },
+        })
+      : [];
+    const names = new Map(
+      confirmers.map(({ id, fullName, username }) => [
+        id,
+        fullName ?? username,
+      ]),
+    );
     return {
-      items,
+      items: classified.map((item) => {
+        const classification = item.replyClassification;
+        const id =
+          classification && 'classifiedByAgentId' in classification
+            ? classification.classifiedByAgentId
+            : undefined;
+        return typeof id === 'string' && names.has(id)
+          ? {
+              ...item,
+              replyClassification: {
+                ...classification,
+                classifiedByName: names.get(id),
+              },
+            }
+          : item;
+      }),
       nextCursor: hasMore ? (items[items.length - 1]?.id ?? null) : null,
     };
   }

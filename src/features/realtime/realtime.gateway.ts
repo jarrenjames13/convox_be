@@ -144,7 +144,7 @@ export class RealtimeGateway
         'packet',
         (packet) => {
           const now = Date.now();
-          if (packet.type === 'ping' && now - lastRefreshAt >= 30_000) {
+          if (packet.type === 'pong' && now - lastRefreshAt >= 30_000) {
             lastRefreshAt = now;
             void this.refreshAgentHeartbeat(user.id);
           }

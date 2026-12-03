@@ -237,6 +237,78 @@
         "tags": [
           "auth"
         ]
+      },
+      "patch": {
+        "operationId": "AuthController_updateMe",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOwnProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMeResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update your own Convox profile",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me/password": {
+      "patch": {
+        "operationId": "AuthController_changePassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeOwnPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthTokenResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change your password and replace your sessions",
+        "tags": [
+          "auth"
+        ]
       }
     },
     "/api/v1/auth/onboarding": {
@@ -741,6 +813,31 @@
       }
     },
     "/api/v1/agents/me/presence": {
+      "get": {
+        "operationId": "AgentsController_getMyPresence",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSummaryResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the current agent presence and availability",
+        "tags": [
+          "agents"
+        ]
+      },
       "patch": {
         "operationId": "AgentsController_setMyPresence",
         "parameters": [],
@@ -2372,6 +2469,14 @@
             }
           },
           {
+            "name": "unverifiedPageRepliesOnly",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "overdueOnly",
             "required": false,
             "in": "query",
@@ -2446,6 +2551,90 @@
           }
         ],
         "summary": "List conversations visible to the current user",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/api/v1/conversations/reply-review/bulk": {
+      "post": {
+        "operationId": "ConversationsController_bulkReplyReview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkReplyDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Apply a reply-review decision to a batch of up to 25 messages",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/api/v1/conversations/{id}/messages/{messageId}/confirm-human-reply": {
+      "post": {
+        "operationId": "ConversationsController_confirmHumanReply",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalReplyDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDetailResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm a human reply sent from Meta Business Suite",
         "tags": [
           "conversations"
         ]
@@ -3200,7 +3389,17 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminCreatedUserDto"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3272,7 +3471,14 @@
         },
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCreatedUserDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3618,6 +3824,26 @@
         ]
       }
     },
+    "/api/v1/audit-logs/reply-classification": {
+      "get": {
+        "operationId": "AuditViewerController_replyClassification",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Review echo classifier performance on manually labeled replies",
+        "tags": [
+          "audit-logs"
+        ]
+      }
+    },
     "/api/v1/audit-logs": {
       "get": {
         "operationId": "AuditViewerController_list",
@@ -3681,12 +3907,15 @@
                 "conversation.manually_assigned",
                 "conversation.resolved",
                 "conversation.closed",
+                "conversation.reopened",
                 "message.send_attempt_succeeded",
                 "message.send_attempt_failed",
                 "message.send_attempt_unknown",
                 "message.sent",
                 "message.send_failed",
                 "message.send_unknown",
+                "message.external_human_reply_confirmed",
+                "message.external_reply_classified",
                 "mobile_release.draft_created",
                 "mobile_release.verification_rejected",
                 "mobile_release.verified_manually",
@@ -3875,6 +4104,16 @@
               }
             }
           },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
           "404": {
             "description": "",
             "content": {
@@ -3891,7 +4130,7 @@
             "bearer": []
           }
         ],
-        "summary": "List quick replies for an authorized Page",
+        "summary": "List shared quick replies for an authorized Page",
         "tags": [
           "quick-replies"
         ]
@@ -3975,7 +4214,7 @@
             "bearer": []
           }
         ],
-        "summary": "Create a Page-scoped quick reply",
+        "summary": "Create a shared quick reply",
         "tags": [
           "quick-replies"
         ]
@@ -4069,7 +4308,7 @@
             "bearer": []
           }
         ],
-        "summary": "Update a Page-scoped quick reply",
+        "summary": "Update a shared quick reply",
         "tags": [
           "quick-replies"
         ]
@@ -4141,7 +4380,289 @@
             "bearer": []
           }
         ],
-        "summary": "Disable a Page-scoped quick reply",
+        "summary": "Disable a shared quick reply",
+        "tags": [
+          "quick-replies"
+        ]
+      }
+    },
+    "/api/v1/quick-replies": {
+      "get": {
+        "operationId": "WorkspaceQuickRepliesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickReplyListResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the shared quick reply library",
+        "tags": [
+          "quick-replies"
+        ]
+      },
+      "post": {
+        "operationId": "WorkspaceQuickRepliesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuickReplyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickReplyResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a shared quick reply",
+        "tags": [
+          "quick-replies"
+        ]
+      }
+    },
+    "/api/v1/quick-replies/{quickReplyId}": {
+      "patch": {
+        "operationId": "WorkspaceQuickRepliesController_update",
+        "parameters": [
+          {
+            "name": "quickReplyId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQuickReplyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickReplyResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update a shared quick reply",
+        "tags": [
+          "quick-replies"
+        ]
+      },
+      "delete": {
+        "operationId": "WorkspaceQuickRepliesController_disable",
+        "parameters": [
+          {
+            "name": "quickReplyId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickReplyResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Disable a shared quick reply",
         "tags": [
           "quick-replies"
         ]
@@ -4980,6 +5501,67 @@
         },
         "required": [
           "user"
+        ]
+      },
+      "UpdateOwnProfileDto": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "lastName": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "preferredName": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 320
+          },
+          "currentPassword": {
+            "type": "string",
+            "writeOnly": true,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "firstName",
+          "lastName",
+          "preferredName",
+          "email"
+        ]
+      },
+      "ChangeOwnPasswordDto": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "newPassword": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 10,
+            "maxLength": 128
+          },
+          "confirmPassword": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 10,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword",
+          "confirmPassword"
         ]
       },
       "OnboardingDto": {
@@ -5862,7 +6444,8 @@
             "type": "number",
             "minimum": 1,
             "maximum": 500,
-            "description": "Overrides the agent-wide workload limit."
+            "nullable": true,
+            "description": "Additional Page workload cap. Null removes the Page cap."
           }
         },
         "required": [
@@ -5978,6 +6561,24 @@
         "type": "object",
         "properties": {}
       },
+      "ConversationTabCountsDto": {
+        "type": "object",
+        "properties": {
+          "unread": {
+            "type": "number"
+          },
+          "needsReply": {
+            "type": "number"
+          },
+          "overdue": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "unread",
+          "needsReply"
+        ]
+      },
       "ConversationStatus": {
         "type": "string",
         "enum": [
@@ -6075,6 +6676,12 @@
       "ConversationMessagePreviewResponseDto": {
         "type": "object",
         "properties": {
+          "replyOrigin": {
+            "type": "string",
+            "enum": [
+              "automated"
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -6092,6 +6699,9 @@
                 "$ref": "#/components/schemas/MessageType"
               }
             ]
+          },
+          "isGif": {
+            "type": "boolean"
           },
           "content": {
             "type": "string",
@@ -6237,6 +6847,17 @@
               }
             ]
           },
+          "replyReviewMessageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "replyReviewVerdict": {
+            "type": "string",
+            "enum": [
+              "likely_human",
+              "unknown"
+            ]
+          },
           "messages": {
             "type": "array",
             "items": {
@@ -6277,6 +6898,12 @@
       "ConversationListResponseDto": {
         "type": "object",
         "properties": {
+          "tabCounts": {
+            "$ref": "#/components/schemas/ConversationTabCountsDto"
+          },
+          "unverifiedReplyTotal": {
+            "type": "number"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -6304,257 +6931,62 @@
           "limit"
         ]
       },
-      "MessageSenderType": {
-        "type": "string",
-        "enum": [
-          "CUSTOMER",
-          "AGENT",
-          "PAGE"
-        ]
-      },
-      "ConversationMessageResponseDto": {
+      "BulkReplyTargetDto": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
           "conversationId": {
             "type": "string",
             "format": "uuid"
           },
-          "direction": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/MessageDirection"
-              }
-            ]
-          },
-          "senderType": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/MessageSenderType"
-              }
-            ]
-          },
-          "senderId": {
+          "messageId": {
             "type": "string",
-            "format": "uuid",
-            "nullable": true
-          },
-          "messageType": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/MessageType"
-              }
-            ]
-          },
-          "content": {
-            "type": "string",
-            "nullable": true
-          },
-          "metadata": {
-            "type": "object",
-            "nullable": true,
-            "additionalProperties": true
-          },
-          "sentAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "deliveredAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "readAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
+            "format": "uuid"
           }
         },
         "required": [
-          "id",
           "conversationId",
-          "direction",
-          "senderType",
-          "senderId",
-          "messageType",
-          "content",
-          "metadata",
-          "sentAt",
-          "deliveredAt",
-          "readAt",
-          "createdAt"
+          "messageId"
         ]
       },
-      "ConversationMessageListResponseDto": {
+      "BulkReplyDecisionDto": {
         "type": "object",
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ConversationMessageResponseDto"
-            }
-          },
-          "nextCursor": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor"
-        ]
-      },
-      "SendMessageDto": {
-        "type": "object",
-        "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "humanAgentConfirmed": {
-            "type": "boolean",
-            "description": "Explicit confirmation for a manual, non-promotional Human Agent support reply outside the standard window."
-          },
-          "text": {
-            "type": "string",
-            "example": "Hello, how can I help you?",
-            "maxLength": 2000
-          }
-        },
-        "required": [
-          "requestId",
-          "text"
-        ]
-      },
-      "MessageSendAttemptResponseDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "requestId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "status": {
+          "decision": {
             "type": "string",
             "enum": [
-              "PENDING",
-              "SENT",
-              "FAILED",
-              "UNKNOWN"
+              "human",
+              "automated",
+              "undo"
             ]
           },
-          "errorCode": {
+          "targets": {
+            "maxItems": 25,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkReplyTargetDto"
+            }
+          }
+        },
+        "required": [
+          "decision",
+          "targets"
+        ]
+      },
+      "ExternalReplyDecisionDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
             "type": "string",
-            "nullable": true
-          },
-          "sentAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "message": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ConversationMessageResponseDto"
-              }
+            "enum": [
+              "human",
+              "automated",
+              "undo"
             ]
-          }
-        },
-        "required": [
-          "id",
-          "requestId",
-          "status",
-          "errorCode",
-          "sentAt",
-          "createdAt",
-          "updatedAt",
-          "message"
-        ]
-      },
-      "SendConversationMessageResponseDto": {
-        "type": "object",
-        "properties": {
-          "attempt": {
-            "$ref": "#/components/schemas/MessageSendAttemptResponseDto"
-          }
-        },
-        "required": [
-          "attempt"
-        ]
-      },
-      "ReplyEligibilityResponseDto": {
-        "type": "object",
-        "properties": {
-          "allowed": {
-            "type": "boolean"
           },
-          "reason": {
-            "type": "string",
-            "nullable": true
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "humanAgentConfirmationRequired": {
+          "bulk": {
             "type": "boolean"
           }
-        },
-        "required": [
-          "allowed",
-          "reason",
-          "expiresAt",
-          "humanAgentConfirmationRequired"
-        ]
-      },
-      "MessageSendAttemptEnvelopeResponseDto": {
-        "type": "object",
-        "properties": {
-          "attempt": {
-            "$ref": "#/components/schemas/MessageSendAttemptResponseDto"
-          }
-        },
-        "required": [
-          "attempt"
-        ]
-      },
-      "AssignConversationDto": {
-        "type": "object",
-        "properties": {
-          "agentId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 500
-          }
-        },
-        "required": [
-          "agentId"
-        ]
+        }
       },
       "AssignmentType": {
         "type": "string",
@@ -6564,68 +6996,6 @@
           "TRANSFER",
           "AUTO_REASSIGN",
           "REOPEN"
-        ]
-      },
-      "AssignmentOutcomeResponseDto": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "assigned",
-              "unchanged"
-            ]
-          },
-          "conversationId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "pageId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "fromAgentId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
-          },
-          "toAgentId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "assignmentType": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/AssignmentType"
-              }
-            ]
-          }
-        },
-        "required": [
-          "status",
-          "conversationId",
-          "pageId",
-          "fromAgentId",
-          "toAgentId"
-        ]
-      },
-      "ChangeConversationStatusDto": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "UNASSIGNED",
-              "ASSIGNED",
-              "IN_PROGRESS",
-              "WAITING_CUSTOMER",
-              "RESOLVED",
-              "CLOSED"
-            ]
-          }
-        },
-        "required": [
-          "status"
         ]
       },
       "ConversationAssignmentAgentResponseDto": {
@@ -6885,17 +7255,347 @@
           "assignments"
         ]
       },
-      "CreateAdminDto": {
+      "MessageSenderType": {
+        "type": "string",
+        "enum": [
+          "CUSTOMER",
+          "AGENT",
+          "PAGE"
+        ]
+      },
+      "ConversationMessageResponseDto": {
         "type": "object",
         "properties": {
-          "username": {
+          "id": {
             "type": "string",
-            "minLength": 2,
-            "maxLength": 64
+            "format": "uuid"
+          },
+          "conversationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "direction": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MessageDirection"
+              }
+            ]
+          },
+          "senderType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MessageSenderType"
+              }
+            ]
+          },
+          "senderId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "messageType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MessageType"
+              }
+            ]
+          },
+          "content": {
+            "type": "string",
+            "nullable": true
+          },
+          "metadata": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
+          },
+          "replyOrigin": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "human",
+              "automated",
+              "system",
+              "unverified",
+              "unknown",
+              "likely_human"
+            ]
+          },
+          "replyClassification": {
+            "type": "object"
+          },
+          "echoDiagnostics": {
+            "type": "object"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deliveredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
-          "username"
+          "id",
+          "conversationId",
+          "direction",
+          "senderType",
+          "senderId",
+          "messageType",
+          "content",
+          "metadata",
+          "sentAt",
+          "deliveredAt",
+          "readAt",
+          "createdAt"
+        ]
+      },
+      "ConversationMessageListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConversationMessageResponseDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "SendMessageDto": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "humanAgentConfirmed": {
+            "type": "boolean",
+            "description": "Explicit confirmation for a manual, non-promotional Human Agent support reply outside the standard window."
+          },
+          "text": {
+            "type": "string",
+            "example": "Hello, how can I help you?",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "requestId",
+          "text"
+        ]
+      },
+      "MessageSendAttemptResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SENT",
+              "FAILED",
+              "UNKNOWN"
+            ]
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConversationMessageResponseDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "requestId",
+          "status",
+          "errorCode",
+          "sentAt",
+          "createdAt",
+          "updatedAt",
+          "message"
+        ]
+      },
+      "SendConversationMessageResponseDto": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/MessageSendAttemptResponseDto"
+          }
+        },
+        "required": [
+          "attempt"
+        ]
+      },
+      "ReplyEligibilityResponseDto": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "humanAgentConfirmationRequired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowed",
+          "reason",
+          "expiresAt",
+          "humanAgentConfirmationRequired"
+        ]
+      },
+      "MessageSendAttemptEnvelopeResponseDto": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/MessageSendAttemptResponseDto"
+          }
+        },
+        "required": [
+          "attempt"
+        ]
+      },
+      "AssignConversationDto": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "agentId"
+        ]
+      },
+      "AssignmentOutcomeResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "assigned",
+              "unchanged"
+            ]
+          },
+          "conversationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fromAgentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "toAgentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignmentType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssignmentType"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "conversationId",
+          "pageId",
+          "fromAgentId",
+          "toAgentId"
+        ]
+      },
+      "ChangeConversationStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "UNASSIGNED",
+              "ASSIGNED",
+              "IN_PROGRESS",
+              "WAITING_CUSTOMER",
+              "RESOLVED",
+              "CLOSED"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "Enrolled",
+              "Not interested",
+              "No response",
+              "Wrong inquiry",
+              "Handed off",
+              "Other"
+            ]
+          }
+        },
+        "required": [
+          "status"
         ]
       },
       "AdminCreatedUserDto": {
@@ -6952,6 +7652,19 @@
           "role",
           "isActive",
           "mustChangePassword"
+        ]
+      },
+      "CreateAdminDto": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "username"
         ]
       },
       "CreatedAdminCredentialsDto": {
@@ -8071,7 +8784,9 @@
           },
           "pageId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true,
+            "description": "Requested Page in the Inbox, or the original Page in the shared library when available."
           },
           "title": {
             "type": "string"

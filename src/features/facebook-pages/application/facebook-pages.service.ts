@@ -225,7 +225,10 @@ export class FacebookPagesService implements OnModuleInit {
         page: toConfigurationResponse(updated),
         verified: false,
         message:
-          'The Page could not be verified. Check its access token, permissions, and webhook subscription.',
+          error instanceof ApplicationException &&
+          error.code === 'FACEBOOK_PAGE_CONNECTION_CHECK_FAILED'
+            ? error.message
+            : 'The Page could not be verified. Check its access token, permissions, and webhook subscription.',
       };
     }
 

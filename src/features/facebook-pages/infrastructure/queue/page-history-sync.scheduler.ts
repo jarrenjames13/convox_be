@@ -8,6 +8,8 @@ import {
   PAGE_HISTORY_SYNC_QUEUE,
   PAGE_HISTORY_SYNC_RECONCILIATION_SCHEDULE_EVERY_MS,
   PAGE_HISTORY_SYNC_RECONCILIATION_SCHEDULE_JOB,
+  PAGE_HISTORY_SYNC_RECOVERY_SCHEDULE_EVERY_MS,
+  PAGE_HISTORY_SYNC_RECOVERY_SCHEDULE_JOB,
 } from '../../application/page-history-sync.constants';
 import { PageHistorySyncService } from '../../application/page-history-sync.service';
 
@@ -30,16 +32,28 @@ export class PageHistorySyncScheduler implements OnModuleInit {
         opts: { removeOnComplete: true, removeOnFail: 1000 },
       },
     );
+    await this.queue.upsertJobScheduler(
+      'page-history-recovery-schedule',
+      { every: PAGE_HISTORY_SYNC_RECOVERY_SCHEDULE_EVERY_MS },
+      {
+        name: PAGE_HISTORY_SYNC_RECOVERY_SCHEDULE_JOB,
+        data: {},
+        opts: { removeOnComplete: true, removeOnFail: 1000 },
+      },
+    );
+    await this.recover();
+  }
+
+  recover(): Promise<void> {
+    return this.syncs.recoverStaleRuns();
   }
 
   async dispatch(): Promise<void> {
-    await this.syncs.recoverStaleRuns();
     const pages = await this.prisma.facebookPage.findMany({
       where: {
         isActive: true,
         credentialRef: { not: null },
         cutoffAt: { not: null },
-        backfillPending: false,
       },
       select: { id: true },
       orderBy: { id: 'asc' },
@@ -63,7 +77,6 @@ function isExpectedSkip(error: unknown): boolean {
     error instanceof ApplicationException &&
     [
       'PAGE_SYNC_ALREADY_ACTIVE',
-      'PAGE_BACKFILL_PENDING',
       'FACEBOOK_PAGE_CREDENTIAL_MISSING',
       'FACEBOOK_PAGE_NOT_ACTIVE',
       'FACEBOOK_PAGE_CONFIGURATION_NOT_READY',

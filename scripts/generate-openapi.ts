@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { AgentsService } from '../src/features/agents/application/agents.service';
 import { AgentInboxService } from '../src/features/agents/inbox/agent-inbox.service';
 import { AnalyticsService } from '../src/features/analytics/application/analytics.service';
+import { LoginRateLimiter } from '../src/features/auth/infrastructure/login-rate-limiter';
 import { AuthService } from '../src/features/auth/application/auth.service';
 import { FacebookOAuthService } from '../src/features/auth/application/facebook-oauth.service';
 import { ReplyAttemptService } from '../src/features/messages/application/reply-attempt.service';
@@ -37,7 +38,10 @@ import { AuditViewerController } from '../src/features/audit-viewer/audit-viewer
 import { AuditViewerService } from '../src/features/audit-viewer/audit-viewer.service';
 import { PasswordRecoveryController } from '../src/features/password-recovery/presentation/http/password-recovery.controller';
 import { PasswordRecoveryService } from '../src/features/password-recovery/application/password-recovery.service';
-import { QuickRepliesController } from '../src/features/quick-replies/presentation/http/quick-replies.controller';
+import {
+  QuickRepliesController,
+  WorkspaceQuickRepliesController,
+} from '../src/features/quick-replies/presentation/http/quick-replies.controller';
 import { QuickRepliesService } from '../src/features/quick-replies/application/quick-replies.service';
 import { MobileReleasesController } from '../src/features/mobile-releases/mobile-releases.controller';
 import { MobileReleasesService } from '../src/features/mobile-releases/mobile-releases.service';
@@ -60,10 +64,12 @@ import { AuditLogService } from '../src/features/audit/audit-log.service';
     AuditViewerController,
     PasswordRecoveryController,
     QuickRepliesController,
+    WorkspaceQuickRepliesController,
     MobileReleasesController,
   ],
   providers: [
     { provide: AuthService, useValue: {} },
+    { provide: LoginRateLimiter, useValue: {} },
     { provide: FacebookOAuthService, useValue: {} },
     { provide: BootstrapService, useValue: {} },
     { provide: AgentsService, useValue: {} },

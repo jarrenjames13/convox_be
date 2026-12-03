@@ -167,14 +167,55 @@ describe('validateMediaAttachment', () => {
     );
   });
 
-  it('rejects PDF files because only image, audio, and video formats are enabled', () => {
+  it('accepts PDFs as Messenger files and rejects mismatched signatures', () => {
+    const valid = upload(
+      'document.pdf',
+      'application/pdf',
+      Buffer.from('%PDF-1.7\nplain document'),
+    );
+    expect(validateMediaAttachment(valid)).toMatchObject({
+      type: 'file',
+      messageType: MessageType.FILE,
+    });
+    expectApplicationError(
+      () =>
+        validateMediaAttachment(
+          upload('document.pdf', 'application/pdf', Buffer.from('not a PDF')),
+        ),
+      'MESSAGE_ATTACHMENT_INVALID',
+    );
+  });
+
+  it('accepts a Word package and rejects a ZIP renamed as a Word file', () => {
+    const mime =
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    expect(
+      validateMediaAttachment(
+        upload(
+          'notes.docx',
+          mime,
+          wordZipFixture(['[Content_Types].xml', 'word/document.xml']),
+        ),
+      ),
+    ).toMatchObject({ type: 'file', messageType: MessageType.FILE });
+    expectApplicationError(
+      () =>
+        validateMediaAttachment(
+          upload('notes.docx', mime, wordZipFixture(['notes.txt'])),
+        ),
+      'MESSAGE_ATTACHMENT_INVALID',
+    );
     expectApplicationError(
       () =>
         validateMediaAttachment(
           upload(
-            'document.pdf',
-            'application/pdf',
-            Buffer.from('%PDF-1.7\nplain document', 'ascii'),
+            'notes.docx',
+            mime,
+            wordZipFixture([
+              '[Content_Types].xml',
+              'word/document.xml',
+              'word/vbaProject.bin',
+            ]),
           ),
         ),
       'MESSAGE_ATTACHMENT_INVALID',
@@ -189,3 +230,22 @@ describe('validateMediaAttachment', () => {
     expect(result.fileName).toBe('a strange_.png');
   });
 });
+
+function wordZipFixture(names: string[]): Buffer {
+  const local = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+  const directory = Buffer.concat(
+    names.map((name) => {
+      const header = Buffer.alloc(46);
+      header.writeUInt32LE(0x02014b50);
+      header.writeUInt16LE(Buffer.byteLength(name), 28);
+      return Buffer.concat([header, Buffer.from(name)]);
+    }),
+  );
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(names.length, 8);
+  end.writeUInt16LE(names.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(local.length, 16);
+  return Buffer.concat([local, directory, end]);
+}

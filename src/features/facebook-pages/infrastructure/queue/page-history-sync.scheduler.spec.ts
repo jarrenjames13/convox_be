@@ -5,12 +5,14 @@ import { PageHistorySyncService } from '../../application/page-history-sync.serv
 import {
   PAGE_HISTORY_SYNC_RECONCILIATION_SCHEDULE_EVERY_MS,
   PAGE_HISTORY_SYNC_RECONCILIATION_SCHEDULE_JOB,
+  PAGE_HISTORY_SYNC_RECOVERY_SCHEDULE_EVERY_MS,
+  PAGE_HISTORY_SYNC_RECOVERY_SCHEDULE_JOB,
 } from '../../application/page-history-sync.constants';
 import { PageHistorySyncScheduler } from './page-history-sync.scheduler';
 
 describe('PageHistorySyncScheduler', () => {
-  it('registers a stable repeatable job so scheduling survives restarts', async () => {
-    const { scheduler, queue } = makeHarness();
+  it('registers independent repeatable jobs and checks for stale work on startup', async () => {
+    const { scheduler, queue, syncs } = makeHarness();
 
     await scheduler.onModuleInit();
 
@@ -22,6 +24,15 @@ describe('PageHistorySyncScheduler', () => {
         data: {},
       }),
     );
+    expect(queue.upsertJobScheduler).toHaveBeenCalledWith(
+      'page-history-recovery-schedule',
+      { every: PAGE_HISTORY_SYNC_RECOVERY_SCHEDULE_EVERY_MS },
+      expect.objectContaining({
+        name: PAGE_HISTORY_SYNC_RECOVERY_SCHEDULE_JOB,
+        data: {},
+      }),
+    );
+    expect(syncs.recoverStaleRuns).toHaveBeenCalledTimes(1);
   });
 
   it('requests one bounded reconciliation per active configured Page', async () => {
@@ -41,7 +52,6 @@ describe('PageHistorySyncScheduler', () => {
           isActive: true,
           credentialRef: { not: null },
           cutoffAt: { not: null },
-          backfillPending: false,
         },
       }),
     );
@@ -80,9 +90,11 @@ function makeHarness(input: { pages?: Array<{ id: string }> } = {}) {
   const syncs = {
     requestRun: jest.fn().mockResolvedValue({}),
     recoverStaleRuns: jest.fn().mockResolvedValue(undefined),
-  } as unknown as PageHistorySyncService & {
-    requestRun: jest.Mock;
   };
-  const scheduler = new PageHistorySyncScheduler(prisma, syncs, queue as never);
+  const scheduler = new PageHistorySyncScheduler(
+    prisma,
+    syncs as unknown as PageHistorySyncService,
+    queue as never,
+  );
   return { scheduler, queue, syncs, prisma: prismaMock };
 }

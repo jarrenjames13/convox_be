@@ -41,7 +41,9 @@ import {
 } from '../../../messages/application/media-attachment';
 import {
   AssignConversationDto,
+  BulkReplyDecisionDto,
   ChangeConversationStatusDto,
+  ExternalReplyDecisionDto,
   ListConversationsQueryDto,
   ListMessagesQueryDto,
   SendMessageDto,
@@ -76,6 +78,39 @@ export class ConversationsController {
     @Query() query: ListConversationsQueryDto,
   ) {
     return this.conversations.list(user, query);
+  }
+
+  @Post('reply-review/bulk')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Apply a reply-review decision to a batch of up to 25 messages',
+  })
+  bulkReplyReview(
+    @Body() dto: BulkReplyDecisionDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.conversations.bulkReplyReview(dto.targets, dto.decision, actor);
+  }
+
+  @Post(':id/messages/:messageId/confirm-human-reply')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Confirm a human reply sent from Meta Business Suite',
+  })
+  @ApiResponse({ status: 200, type: ConversationDetailResponseDto })
+  confirmHumanReply(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @Body() dto: ExternalReplyDecisionDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.conversations.confirmHumanReply(
+      id,
+      messageId,
+      actor,
+      dto?.decision,
+      dto?.bulk,
+    );
   }
 
   @Get(':id/messages')
@@ -241,6 +276,7 @@ export class ConversationsController {
     return this.conversations.changeStatus({
       conversationId: id,
       status: dto.status,
+      outcome: dto.outcome,
       actor,
       ipAddress: request.ip,
       userAgent: request.headers['user-agent'],

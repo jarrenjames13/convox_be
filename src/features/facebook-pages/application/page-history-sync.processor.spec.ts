@@ -22,6 +22,208 @@ const cutoffAt = new Date('2026-01-01T00:00:00.000Z');
 const messageAt = new Date('2026-02-01T12:00:00.000Z');
 
 describe('PageHistorySyncProcessor operational recovery', () => {
+  it('keeps a provider link on the historical conversation and imports new replies into the newer conversation', async () => {
+    const oldMessage = historyMessage('old-inbound', 'Older inquiry');
+    const newInbound = {
+      ...historyMessage('new-inbound', 'New inquiry'),
+      created_time: '2026-02-02T12:00:00.000Z',
+    };
+    const newReply = {
+      ...historyMessage('new-outbound', 'New reply'),
+      from: { id: metaPageId },
+      to: { data: [{ id: 'customer-1' }] },
+      created_time: '2026-02-02T12:01:00.000Z',
+    };
+    const harness = makeHarness({
+      run: makeRun({ mode: PageSyncMode.RECONCILIATION }),
+      storedMessages: [oldMessage, newInbound],
+    });
+    const newer = {
+      ...harness.state.conversation,
+      id: 'conversation-2',
+      metaConversationId: null,
+      status: 'ASSIGNED',
+      assignedAgentId: 'agent-1',
+      resolvedAt: null,
+      openedAt: new Date(newInbound.created_time),
+    };
+    harness.localConversations.push(newer);
+    harness.messageOwners.set('new-inbound', newer);
+    harness.history.listConversations.mockResolvedValue({
+      items: [graphConversation()],
+      nextCursor: null,
+    });
+    harness.history.listMessages.mockResolvedValue({
+      items: [newReply, newInbound, oldMessage],
+      nextCursor: null,
+    });
+
+    await harness.processor.process('run-1');
+
+    expect(harness.state.run.status).toBe(PageSyncStatus.COMPLETED);
+    expect(harness.state.pageConversationSync).toHaveProperty(
+      'conversationId',
+      conversationId,
+    );
+    expect(harness.state.messages.get('new-outbound')).toHaveProperty(
+      'conversationId',
+      newer.id,
+    );
+    expect(harness.messageOwners.get('new-inbound')).toBe(newer);
+    expect(harness.state.messages.get('old-inbound')).toBe(oldMessage);
+    expect(newer.assignedAgentId).toBe('agent-1');
+  });
+
+  it('rejects a provider message already stored for another contact', async () => {
+    const unexpected = historyMessage('foreign-message', 'Another customer');
+    const harness = makeHarness({ storedMessages: [unexpected] });
+    harness.messageOwners.set('foreign-message', {
+      ...harness.state.conversation,
+      id: 'conversation-2',
+      contactId: 'another-contact',
+    });
+    harness.history.listConversations.mockResolvedValue({
+      items: [graphConversation()],
+      nextCursor: null,
+    });
+    harness.history.listMessages.mockResolvedValue({
+      items: [unexpected, historyMessage('new-message', 'A reply')],
+      nextCursor: null,
+    });
+
+    await harness.processor.process('run-1');
+
+    expect(harness.state.run.lastErrorCode).toBe(
+      'PAGE_HISTORY_THREAD_CONFLICT',
+    );
+    expect(harness.state.messages.has('new-message')).toBe(false);
+  });
+
+  it('skips batches of older threads and routes a recent thread even when Meta returns it out of order', async () => {
+    const harness = makeHarness({
+      run: makeRun({ mode: PageSyncMode.RECONCILIATION }),
+    });
+    harness.state.page.liveCutoverAt = new Date('2026-01-20T00:00:00.000Z');
+    harness.state.page.backfillPending = true;
+    harness.history.listConversations.mockResolvedValue({
+      items: [
+        {
+          ...graphConversation(),
+          id: 'older-thread',
+          updated_time: '2026-01-19T00:00:00.000Z',
+        },
+        {
+          ...graphConversation(),
+          id: 'oldest-thread',
+          updated_time: '2026-01-18T00:00:00.000Z',
+        },
+        graphConversation(),
+      ],
+      nextCursor: null,
+    });
+    harness.history.listMessages.mockResolvedValue({
+      items: [
+        historyMessage('live-message', 'New customer message'),
+        {
+          ...historyMessage('older-message', 'Older customer message'),
+          created_time: '2026-01-19T00:00:00.000Z',
+        },
+      ],
+      nextCursor: null,
+    });
+
+    await harness.processor.process('run-1');
+
+    expect(harness.history.listMessages).toHaveBeenCalledTimes(1);
+    expect(harness.incomingMessages.process.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          metaMessageId: 'live-message',
+          direction: 'INBOUND',
+        }),
+      ],
+    ]);
+    expect([...harness.state.messages.keys()]).toEqual(['live-message']);
+    expect(harness.state.run).toMatchObject({
+      conversationsScanned: 3,
+      pagesScanned: 1,
+      status: PageSyncStatus.COMPLETED,
+    });
+    expect(harness.state.page.backfillPending).toBe(true);
+    expect(harness.state.pageConversationSync).not.toHaveProperty(
+      'historyComplete',
+      true,
+    );
+  });
+
+  it.each([PageSyncMode.BACKFILL, PageSyncMode.RECONCILIATION])(
+    'completes %s at a batch entirely before the cutoff even when Meta has more results',
+    async (mode) => {
+      const harness = makeHarness({
+        run: makeRun({ mode, conversationCursor: 'current-batch' }),
+      });
+      harness.state.page.backfillPending = mode === PageSyncMode.BACKFILL;
+      harness.history.listConversations.mockResolvedValue({
+        items: [
+          { ...graphConversation(), updated_time: '2025-12-31T23:59:59.000Z' },
+        ],
+        nextCursor: 'older-batch',
+      });
+
+      await harness.processor.process('run-1');
+
+      expect(harness.history.listMessages).not.toHaveBeenCalled();
+      expect(harness.queue.add).not.toHaveBeenCalled();
+      expect(harness.state.run).toMatchObject({
+        status: PageSyncStatus.COMPLETED,
+        conversationCursor: null,
+        hasMore: false,
+        conversationsScanned: 1,
+        pagesScanned: 1,
+      });
+      expect(harness.state.page.backfillPending).toBe(false);
+      expect(harness.state.page.lastSyncAt).toBeInstanceOf(Date);
+    },
+  );
+
+  it('recovers recent messages with overlap and stops before older message pages', async () => {
+    const harness = makeHarness({
+      run: makeRun({ mode: PageSyncMode.RECONCILIATION }),
+      previousReconciliationAt: new Date(messageAt.getTime() + 60_000),
+    });
+    harness.history.listConversations.mockResolvedValue({
+      items: [
+        {
+          ...graphConversation(),
+          updated_time: new Date(messageAt.getTime() + 120_000).toISOString(),
+        },
+      ],
+      nextCursor: null,
+    });
+    harness.history.listMessages
+      .mockResolvedValueOnce({
+        items: [historyMessage('overlap-message', 'Late customer message')],
+        nextCursor: 'older-messages',
+      })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            ...historyMessage('old-message', 'Previously covered'),
+            created_time: new Date(
+              messageAt.getTime() - 30 * 60_000,
+            ).toISOString(),
+          },
+        ],
+        nextCursor: 'unneeded-history',
+      });
+
+    await harness.processor.process('run-1');
+
+    expect(harness.history.listMessages).toHaveBeenCalledTimes(2);
+    expect([...harness.state.messages.keys()]).toEqual(['overlap-message']);
+    expect(harness.state.run.status).toBe(PageSyncStatus.COMPLETED);
+  });
+
   it('resumes a saved message cursor and skips history already stored', async () => {
     const duplicate = historyMessage(
       'message-already-stored',
@@ -188,6 +390,7 @@ type PageRecord = {
   isActive: boolean;
   cutoffAt: Date;
   liveCutoverAt: Date | null;
+  backfillPending: boolean;
   lastSyncAt: Date | null;
 };
 
@@ -195,7 +398,7 @@ type ConversationRecord = {
   id: string;
   pageId: string;
   contactId: string;
-  metaConversationId: string;
+  metaConversationId: string | null;
   status: string;
   assignedAgentId: string | null;
   resolvedAt: Date | null;
@@ -204,6 +407,7 @@ type ConversationRecord = {
 
 function makeHarness(input: {
   run?: RunRecord;
+  previousReconciliationAt?: Date;
   storedMessages?: GraphMessage[];
   credential?: {
     secretRef: string;
@@ -221,6 +425,7 @@ function makeHarness(input: {
     isActive: true,
     cutoffAt,
     liveCutoverAt: null,
+    backfillPending: false,
     lastSyncAt: null,
   };
   const run = input.run ?? makeRun();
@@ -235,6 +440,8 @@ function makeHarness(input: {
     openedAt: new Date('2026-01-15T00:00:00.000Z'),
   };
   const contact = { id: contactId };
+  const localConversations = [conversation];
+  const messageOwners = new Map<string, ConversationRecord>();
   const messages = new Map<string, GraphMessage>();
   for (const message of input.storedMessages ?? []) {
     const id = message.id as string;
@@ -314,6 +521,7 @@ function makeHarness(input: {
     },
     conversation: {
       findUnique: jest.fn(() => conversation),
+      findMany: jest.fn(() => localConversations),
       update: jest.fn((query: { data: Record<string, unknown> }) => {
         applyPatch(conversation, query.data);
         return conversation;
@@ -325,15 +533,13 @@ function makeHarness(input: {
         (query: { where: { metaMessageId: { in: string[] } } }) =>
           query.where.metaMessageId.in.flatMap((id) => {
             const message = messages.get(id);
-            return message
-              ? [
-                  {
-                    metaMessageId: id,
-                    conversationId,
-                    conversation,
-                  },
-                ]
-              : [];
+            if (!message) return [];
+            return [
+              {
+                metaMessageId: id,
+                conversation: messageOwners.get(id) ?? conversation,
+              },
+            ];
           }),
       ),
       createMany: jest.fn(
@@ -351,6 +557,7 @@ function makeHarness(input: {
       ),
     },
     pageConversationSync: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findUnique: jest.fn(() => state.pageConversationSync),
       upsert: jest.fn(
         (query: {
@@ -373,6 +580,11 @@ function makeHarness(input: {
     ),
     pageSyncRun: {
       updateMany: updateRunMany,
+      findFirst: jest.fn(() =>
+        input.previousReconciliationAt
+          ? { createdAt: input.previousReconciliationAt }
+          : null,
+      ),
       findUnique: jest.fn((query?: { select?: Record<string, boolean> }) =>
         query?.select
           ? { attempts: state.run.attempts }
@@ -420,11 +632,12 @@ function makeHarness(input: {
     >(),
   };
   const queue = { add: jest.fn().mockResolvedValue(undefined) };
+  const incomingMessages = { process: jest.fn().mockResolvedValue(undefined) };
   const processor = new PageHistorySyncProcessor(
     prisma,
     credentialProvider,
     history as unknown as MetaPageHistoryClient,
-    {} as IncomingMessageProcessor,
+    incomingMessages as unknown as IncomingMessageProcessor,
     queue as unknown as Queue<{ runId: string }>,
   );
 
@@ -432,6 +645,9 @@ function makeHarness(input: {
     processor,
     state,
     history,
+    incomingMessages,
+    localConversations,
+    messageOwners,
     queue,
     prisma: prismaMock,
     setRun(next: RunRecord) {

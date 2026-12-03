@@ -155,6 +155,47 @@ describe('Messenger API workflow (E2E)', () => {
       .expect(403);
   });
 
+  it('acknowledges a signed Meta dashboard test without storing a webhook receipt', async () => {
+    const messageId = `dashboard-test-${suffix}`;
+    const payload = JSON.stringify({
+      object: 'page',
+      entry: [
+        {
+          id: pageMetaId,
+          time: Date.now(),
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                sender: { id: 'synthetic-dashboard-customer' },
+                recipient: { id: pageMetaId },
+                timestamp: String(Date.now()),
+                message: { mid: messageId, text: 'Dashboard test' },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const signature = `sha256=${createHmac('sha256', appSecret).update(payload).digest('hex')}`;
+
+    const accepted = await appRequest()
+      .post('/api/v1/webhooks/meta')
+      .set('Content-Type', 'application/json')
+      .set('x-hub-signature-256', signature)
+      .send(payload)
+      .expect(200);
+    expect(body<{ status: string; queued: number }>(accepted)).toEqual({
+      status: 'accepted',
+      queued: 0,
+    });
+    expect(
+      await prisma.webhookEventReceipt.count({
+        where: { metaMessageId: messageId },
+      }),
+    ).toBe(0);
+  });
+
   it('authenticates, creates agents, ingests idempotently, replies, reassigns, and enforces socket/API ownership', async () => {
     const adminProfile = await appRequest()
       .get('/api/v1/auth/me')
@@ -374,7 +415,7 @@ describe('Messenger API workflow (E2E)', () => {
     await appRequest()
       .patch(`/api/v1/conversations/${conversationId}/status`)
       .set(bearer(previousAgent.accessToken))
-      .send({ status: 'RESOLVED' })
+      .send({ status: 'RESOLVED', outcome: 'No response' })
       .expect(200);
     const analytics = await appRequest()
       .get('/api/v1/analytics/overview')

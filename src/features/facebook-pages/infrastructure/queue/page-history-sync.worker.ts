@@ -4,6 +4,7 @@ import {
   PAGE_HISTORY_SYNC_JOB,
   PAGE_HISTORY_SYNC_QUEUE,
   PAGE_HISTORY_SYNC_RECONCILIATION_SCHEDULE_JOB,
+  PAGE_HISTORY_SYNC_RECOVERY_SCHEDULE_JOB,
 } from '../../application/page-history-sync.constants';
 import { PageHistorySyncProcessor } from '../../application/page-history-sync.processor';
 import { PageHistorySyncScheduler } from './page-history-sync.scheduler';
@@ -24,6 +25,8 @@ export class PageHistorySyncWorker extends WorkerHost {
     }
     if (job.name === PAGE_HISTORY_SYNC_RECONCILIATION_SCHEDULE_JOB) {
       await this.scheduler.dispatch();
+    } else if (job.name === PAGE_HISTORY_SYNC_RECOVERY_SCHEDULE_JOB) {
+      await this.scheduler.recover();
     }
   }
 }

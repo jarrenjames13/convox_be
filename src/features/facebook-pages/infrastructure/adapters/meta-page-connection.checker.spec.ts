@@ -76,7 +76,33 @@ describe('MetaPageConnectionChecker', () => {
         metaPageId: 'synthetic-page-id',
         accessToken: 'synthetic-page-token',
       }),
-    ).rejects.toThrow('The Page could not be verified.');
+    ).rejects.toThrow('The saved Page token belongs to a different Meta app.');
+  });
+
+  it('reports an app mismatch when Meta rejects token inspection without exposing the provider error', async () => {
+    const get = jest.spyOn(axios, 'get').mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        data: {
+          error: {
+            message:
+              'The App_id in the input_token did not match the Viewing App: synthetic-sensitive-data',
+          },
+        },
+      },
+    });
+
+    await expect(
+      makeChecker().checkPage({
+        metaPageId: 'synthetic-page-id',
+        accessToken: 'synthetic-page-token',
+      }),
+    ).rejects.toMatchObject({
+      code: 'FACEBOOK_PAGE_CONNECTION_CHECK_FAILED',
+      message:
+        'The saved Page token belongs to a different Meta app. Generate a Page token using the Meta app configured in Convox.',
+    });
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a token without required Messenger permissions', async () => {
@@ -94,7 +120,9 @@ describe('MetaPageConnectionChecker', () => {
         metaPageId: 'synthetic-page-id',
         accessToken: 'synthetic-page-token',
       }),
-    ).rejects.toThrow('The Page could not be verified.');
+    ).rejects.toThrow(
+      'pages_show_list, pages_messaging, pages_read_engagement',
+    );
   });
 
   it('requires pages_show_list to inspect Page webhook subscriptions', async () => {
@@ -116,7 +144,7 @@ describe('MetaPageConnectionChecker', () => {
         metaPageId: 'synthetic-page-id',
         accessToken: 'synthetic-page-token',
       }),
-    ).rejects.toThrow('The Page could not be verified.');
+    ).rejects.toThrow('missing these permissions: pages_show_list.');
   });
 
   it('rejects a Page identity mismatch before checking the subscription', async () => {
@@ -145,7 +173,7 @@ describe('MetaPageConnectionChecker', () => {
         metaPageId: 'synthetic-page-id',
         accessToken: 'synthetic-page-token',
       }),
-    ).rejects.toThrow('The Page could not be verified.');
+    ).rejects.toThrow('Meta returned different or incomplete Page details.');
     expect(get).toHaveBeenCalledTimes(2);
   });
 
@@ -171,7 +199,7 @@ describe('MetaPageConnectionChecker', () => {
       })
       .mockResolvedValueOnce({
         data: {
-          data: [{ id: 'synthetic-app-id', subscribed_fields: ['feed'] }],
+          data: [{ id: 'synthetic-app-id', subscribed_fields: ['messages'] }],
         },
       });
 
@@ -180,7 +208,7 @@ describe('MetaPageConnectionChecker', () => {
         metaPageId: 'synthetic-page-id',
         accessToken: 'synthetic-page-token',
       }),
-    ).rejects.toThrow('The Page could not be verified.');
+    ).rejects.toThrow('to these Page webhook events: message_echoes.');
   });
 });
 

@@ -1,3 +1,4 @@
+import { classifyStoredEcho } from '../../../messages/infrastructure/persistence/echo-classification';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -81,12 +82,6 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         return await this.prisma.$transaction(async (transaction) => {
-          const duplicate = await transaction.message.findUnique({
-            where: { metaMessageId: message.metaMessageId },
-            select: { id: true },
-          });
-          if (duplicate) return { duplicate: true };
-
           await transaction.$queryRaw<Array<{ id: string }>>`
             SELECT id FROM facebook_pages
             WHERE meta_page_id = ${message.pageMetaId}
@@ -107,12 +102,28 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
             return { duplicate: true };
 
           await transaction.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${message.metaMessageId}, 1))`;
-          if (
-            await transaction.message.findUnique({
-              where: { metaMessageId: message.metaMessageId },
-              select: { id: true },
-            })
-          ) {
+          const duplicate = await transaction.message.findUnique({
+            where: { metaMessageId: message.metaMessageId },
+            select: { id: true },
+          });
+          if (duplicate) {
+            const evidence = message.metadata;
+            const rawEcho =
+              evidence &&
+              typeof evidence === 'object' &&
+              !Array.isArray(evidence)
+                ? evidence.rawMetaEcho
+                : null;
+            if (rawEcho) {
+              await transaction.$executeRaw`
+                UPDATE messages m SET metadata = COALESCE(m.metadata, '{}'::jsonb) ||
+                  jsonb_build_object('rawMetaEcho', ${JSON.stringify(rawEcho)}::jsonb)
+                FROM conversations c
+                WHERE m.id = ${duplicate.id}::uuid AND m.conversation_id = c.id
+                  AND c.page_id = ${page.id}::uuid AND m.direction = 'OUTBOUND'
+                  AND NOT COALESCE(m.metadata ? 'rawMetaEcho', FALSE)
+              `;
+            }
             return { duplicate: true };
           }
 
@@ -195,6 +206,18 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
             page.id,
             timestamp,
           );
+          const classification = candidateAttempt
+            ? null
+            : await classifyStoredEcho(
+                transaction,
+                conversation.id,
+                {
+                  sentAt: timestamp,
+                  content: message.content,
+                  metadata: message.metadata ?? null,
+                },
+                page.cutoffAt,
+              );
           const messageRecord = await transaction.message.create({
             data: {
               conversationId: conversation.id,
@@ -205,6 +228,9 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
               content: message.content,
               metadata: message.metadata as Prisma.InputJsonValue | undefined,
               sentAt: timestamp,
+              ...(classification
+                ? { replyClassification: classification }
+                : {}),
             },
             select: {
               id: true,
@@ -476,6 +502,7 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
       );
     }
 
+    await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${page.id}:${message.senderPsid}`}, 2))`;
     const contact = await transaction.contact.upsert({
       where: {
         pageId_metaPsid: { pageId: page.id, metaPsid: message.senderPsid },
@@ -506,19 +533,26 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
     let reassignFromAgentId: string | null = null;
     let reopenAssignmentVersion: number | null = null;
     let reopenedSameOwner = false;
+    let reconsiderPreviousAgent = false;
 
     if (!conversation) {
       const resolved = await transaction.conversation.findFirst({
         where: {
           pageId: page.id,
           contactId: contact.id,
-          status: ConversationStatus.RESOLVED,
+          status: {
+            in: [ConversationStatus.RESOLVED, ConversationStatus.CLOSED],
+          },
         },
-        orderBy: { resolvedAt: 'desc' },
+        orderBy: [
+          { resolvedAt: { sort: 'desc', nulls: 'last' } },
+          { updatedAt: 'desc' },
+        ],
         select: {
           id: true,
           assignedAgentId: true,
           resolvedAt: true,
+          status: true,
           assignmentVersion: true,
         },
       });
@@ -532,22 +566,29 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
         }),
       );
 
-      if (resolved && insideReopenWindow) {
-        const previousAgentEligible = resolved.assignedAgentId
-          ? await this.assignments.isEligibleForConversationRetentionInTransaction(
-              transaction,
-              {
-                pageId: page.id,
-                agentId: resolved.assignedAgentId,
-                pageReadLockHeld: true,
-              },
-            )
-          : false;
+      if (
+        resolved?.status === ConversationStatus.RESOLVED &&
+        resolved.resolvedAt &&
+        timestamp >= resolved.resolvedAt &&
+        timestamp <= receivedAt
+      ) {
+        const previousAgentEligible =
+          insideReopenWindow && resolved.assignedAgentId
+            ? await this.assignments.isEligibleForConversationRetentionInTransaction(
+                transaction,
+                {
+                  pageId: page.id,
+                  agentId: resolved.assignedAgentId,
+                  pageReadLockHeld: true,
+                },
+              )
+            : false;
         const losesOwner =
           Boolean(resolved.assignedAgentId) && !previousAgentEligible;
         if (losesOwner && resolved.assignedAgentId) {
           reassignFromAgentId = resolved.assignedAgentId;
           reopenAssignmentVersion = resolved.assignmentVersion;
+          reconsiderPreviousAgent = !insideReopenWindow;
         }
         conversation = await transaction.conversation.update({
           where: { id: resolved.id },
@@ -664,6 +705,7 @@ export class PrismaIncomingMessageRepository implements IncomingMessageRepositor
             conversationId: conversation.id,
             previousAgentId: reassignFromAgentId,
             expectedAssignmentVersion: reopenAssignmentVersion,
+            reconsiderPreviousAgent,
             assignedAt: receivedAt,
           },
         );

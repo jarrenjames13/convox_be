@@ -137,6 +137,15 @@ export function normalizeMetaPayload(
       );
     }
     const entry = entryValue;
+    // The Meta dashboard sends Page webhook tests in a changes envelope.
+    // Acknowledge that envelope without treating its sample as Inbox traffic.
+    if (
+      typeof entry.id === 'string' &&
+      entry.messaging === undefined &&
+      Array.isArray(entry.changes)
+    ) {
+      continue;
+    }
     if (typeof entry.id !== 'string' || !Array.isArray(entry.messaging)) {
       throw new ApplicationException(
         'INVALID_META_WEBHOOK_PAYLOAD',
@@ -199,7 +208,14 @@ export function normalizeMetaPayload(
         ...(metaAppId ? { metaAppId } : {}),
         content,
         messageType,
-        ...(attachments ? { metadata: { attachments } } : {}),
+        ...(attachments || isMetaEcho
+          ? {
+              metadata: {
+                ...(attachments ? { attachments } : {}),
+                ...(isMetaEcho ? { rawMetaEcho: sanitizeJson(event) } : {}),
+              },
+            }
+          : {}),
       });
     }
   }

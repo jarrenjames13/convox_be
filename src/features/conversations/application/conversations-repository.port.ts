@@ -1,3 +1,4 @@
+import type { ConversationOutcome } from '../domain/status-transition';
 import { ConversationStatus, UserRole } from '@prisma/client';
 
 export const CONVERSATIONS_REPOSITORY = Symbol('CONVERSATIONS_REPOSITORY');
@@ -17,11 +18,13 @@ export interface ConversationFilters {
   search?: string;
   unreadOnly?: boolean;
   needsReplyOnly?: boolean;
+  unverifiedPageRepliesOnly?: boolean;
   overdueOnly?: boolean;
 }
 
 export interface ConversationView {
   id: string;
+  replyReviewMessageId?: string;
   pageId: string;
   contactId: string;
   assignedAgentId: string | null;
@@ -61,8 +64,15 @@ export interface ConversationView {
 }
 
 export type StatusChangeResult =
-  | { status: 'updated'; conversation: ConversationView }
-  | { status: 'missing' | 'not_assigned' | 'invalid_transition' };
+  | { status: 'updated'; conversation: ConversationView; reopened: boolean }
+  | {
+      status:
+        | 'missing'
+        | 'not_assigned'
+        | 'invalid_transition'
+        | 'active_conversation_exists'
+        | 'outcome_required';
+    };
 
 export interface ConversationsRepository {
   list(
@@ -78,9 +88,17 @@ export interface ConversationsRepository {
     id: string,
     actor: ConversationActor,
   ): Promise<ConversationView | null>;
+  confirmHumanReply(input: {
+    conversationId: string;
+    messageId: string;
+    decision?: 'human' | 'automated' | 'undo';
+    bulk?: boolean;
+    actor: ConversationActor;
+  }): Promise<ConversationView>;
   changeStatus(input: {
     conversationId: string;
     status: ConversationStatus;
+    outcome?: ConversationOutcome;
     actor: ConversationActor;
     ipAddress?: string;
     userAgent?: string;

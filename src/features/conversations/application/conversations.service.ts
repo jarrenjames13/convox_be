@@ -1,3 +1,4 @@
+import type { ConversationOutcome } from '../domain/status-transition';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ConversationStatus } from '@prisma/client';
 import { ApplicationException } from '../../../core/common/application.exception';
@@ -103,9 +104,51 @@ export class ConversationsService {
     return result;
   }
 
+  async confirmHumanReply(
+    conversationId: string,
+    messageId: string,
+    actor: AuthenticatedUser,
+    decision?: 'human' | 'automated' | 'undo',
+    bulk?: boolean,
+  ) {
+    const result = await this.repository.confirmHumanReply({
+      conversationId,
+      messageId,
+      decision,
+      bulk,
+      actor,
+    });
+    await this.realtime.wakeOutboxRelay?.();
+    return result;
+  }
+
+  async bulkReplyReview(
+    targets: Array<{ conversationId: string; messageId: string }>,
+    decision: 'human' | 'automated' | 'undo',
+    actor: AuthenticatedUser,
+  ) {
+    const succeeded: typeof targets = [];
+    for (const target of targets) {
+      try {
+        await this.repository.confirmHumanReply({
+          ...target,
+          decision,
+          actor,
+          bulk: true,
+        });
+        succeeded.push(target);
+      } catch (error) {
+        if (!(error instanceof ApplicationException)) throw error;
+      }
+    }
+    if (succeeded.length) await this.realtime.wakeOutboxRelay?.();
+    return { succeeded };
+  }
+
   async changeStatus(input: {
     conversationId: string;
     status: ConversationStatus;
+    outcome?: ConversationOutcome;
     actor: AuthenticatedUser;
     ipAddress?: string;
     userAgent?: string;
@@ -113,6 +156,7 @@ export class ConversationsService {
     const result = await this.repository.changeStatus({
       conversationId: input.conversationId,
       status: input.status,
+      outcome: input.outcome,
       actor: input.actor,
       ipAddress: input.ipAddress,
       userAgent: input.userAgent,
@@ -136,10 +180,35 @@ export class ConversationsService {
           'The requested conversation status transition is not allowed.',
           HttpStatus.CONFLICT,
         );
+      case 'active_conversation_exists':
+        throw new ApplicationException(
+          'ACTIVE_CONVERSATION_ALREADY_EXISTS',
+          'This contact already has an active conversation on this Page.',
+          HttpStatus.CONFLICT,
+        );
+      case 'outcome_required':
+        throw new ApplicationException(
+          'CONVERSATION_OUTCOME_REQUIRED',
+          'Choose an outcome before resolving an inquiry that needs a reply.',
+          HttpStatus.BAD_REQUEST,
+        );
       case 'updated':
         break;
     }
     await this.realtime.wakeOutboxRelay?.();
+    if (result.reopened) {
+      await this.assignments.assignNewConversation(input.conversationId);
+      return this.get(input.conversationId, input.actor);
+    }
+    // Closing a resolved conversation does not free another routing slot.
+    if (
+      result.conversation.status === ConversationStatus.RESOLVED &&
+      result.conversation.assignedAgentId
+    ) {
+      await this.assignments.recoverAgentBacklogs(
+        result.conversation.assignedAgentId,
+      );
+    }
     return result.conversation;
   }
 

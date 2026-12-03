@@ -1097,6 +1097,19 @@ function toAttemptResponse(attempt: {
     createdAt: Date;
   } | null;
 }) {
+  const metadata = attempt.message?.metadata;
+  const message =
+    attempt.message &&
+    metadata &&
+    typeof metadata === 'object' &&
+    !Array.isArray(metadata)
+      ? {
+          ...attempt.message,
+          metadata: Object.fromEntries(
+            Object.entries(metadata).filter(([key]) => key !== 'rawMetaEcho'),
+          ),
+        }
+      : attempt.message;
   return {
     id: attempt.id,
     requestId: attempt.requestId,
@@ -1108,6 +1121,6 @@ function toAttemptResponse(attempt: {
     sentAt: attempt.sentAt,
     createdAt: attempt.createdAt,
     updatedAt: attempt.updatedAt,
-    message: attempt.message,
+    message,
   };
 }

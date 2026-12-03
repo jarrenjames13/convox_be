@@ -10,11 +10,12 @@ export class AssignPageAgentDto {
     type: Number,
     minimum: 1,
     maximum: 500,
-    description: 'Overrides the agent-wide workload limit.',
+    nullable: true,
+    description: 'Additional Page workload cap. Null removes the Page cap.',
   })
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(500)
-  maxActiveConversations?: number;
+  maxActiveConversations?: number | null;
 }

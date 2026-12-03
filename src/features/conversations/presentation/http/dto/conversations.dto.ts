@@ -1,12 +1,16 @@
+import { CONVERSATION_OUTCOMES } from '../../../domain/status-transition';
+import type { ConversationOutcome } from '../../../domain/status-transition';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ConversationStatus } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsEnum,
   IsInt,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
@@ -14,6 +18,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 export class ListConversationsQueryDto {
@@ -66,6 +71,14 @@ export class ListConversationsQueryDto {
   )
   @IsBoolean()
   needsReplyOnly?: boolean;
+
+  @ApiPropertyOptional({ type: Boolean })
+  @IsOptional()
+  @Transform(
+    ({ value }: { value: unknown }) => value === true || value === 'true',
+  )
+  @IsBoolean()
+  unverifiedPageRepliesOnly?: boolean;
 
   @ApiPropertyOptional({ type: Boolean })
   @IsOptional()
@@ -180,4 +193,45 @@ export class ChangeConversationStatusDto {
   @ApiProperty({ enum: ConversationStatus })
   @IsEnum(ConversationStatus)
   status!: ConversationStatus;
+
+  @ApiPropertyOptional({ enum: CONVERSATION_OUTCOMES })
+  @IsOptional()
+  @IsIn(CONVERSATION_OUTCOMES)
+  outcome?: ConversationOutcome;
+}
+
+export class ExternalReplyDecisionDto {
+  @ApiPropertyOptional({ enum: ['human', 'automated', 'undo'] })
+  @IsOptional()
+  @IsIn(['human', 'automated', 'undo'])
+  decision?: 'human' | 'automated' | 'undo';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  bulk?: boolean;
+}
+
+class BulkReplyTargetDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  conversationId!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  messageId!: string;
+}
+
+export class BulkReplyDecisionDto {
+  @ApiProperty({ enum: ['human', 'automated', 'undo'] })
+  @IsIn(['human', 'automated', 'undo'])
+  decision!: 'human' | 'automated' | 'undo';
+
+  @ApiProperty({ type: BulkReplyTargetDto, isArray: true, maxItems: 25 })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(25)
+  @ValidateNested({ each: true })
+  @Type(() => BulkReplyTargetDto)
+  targets!: BulkReplyTargetDto[];
 }

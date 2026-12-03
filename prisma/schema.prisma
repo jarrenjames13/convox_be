@@ -456,6 +456,7 @@ model Message {
   messageType    MessageType         @default(TEXT) @map("message_type")
   content        String?             @db.Text
   metadata       Json?               @db.JsonB
+  replyClassification Json?         @map("reply_classification") @db.JsonB
   sentAt         DateTime            @map("sent_at") @db.Timestamptz(6)
   deliveredAt    DateTime?           @map("delivered_at") @db.Timestamptz(6)
   readAt         DateTime?           @map("read_at") @db.Timestamptz(6)

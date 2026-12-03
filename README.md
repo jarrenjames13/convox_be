@@ -74,7 +74,8 @@ The versioned REST API is under `/api/v1`:
 
 - Auth: `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/auth/password-recovery`
 - Users/agents: `/users/admins`, `/agents`
-- Pages/membership/quick replies: `/pages`, `/pages/:pageId/agents`, `/pages/:pageId/quick-replies`
+- Pages and membership: `/pages`, `/pages/:pageId/agents`
+- Shared quick replies: `/quick-replies` for managing the workspace library as any signed-in role and `/pages/:pageId/quick-replies` for the Inbox.
 - Conversations/messages/assignment: `/conversations`, including multipart media replies at `/conversations/:id/media`
 - Analytics: `/analytics/overview`, `/analytics/agents`
 - Audit history: `/audit-logs` (Admin/Super Admin only)

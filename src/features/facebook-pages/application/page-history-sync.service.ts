@@ -118,13 +118,6 @@ export class PageHistorySyncService {
           HttpStatus.CONFLICT,
         );
       }
-      if (input.mode === PageSyncMode.RECONCILIATION && page.backfillPending) {
-        throw new ApplicationException(
-          'PAGE_BACKFILL_PENDING',
-          'Complete the confirmed history backfill before reconciling live events.',
-          HttpStatus.CONFLICT,
-        );
-      }
       if (input.mode === PageSyncMode.INITIAL_BACKFILL) {
         const completedInitial = await transaction.pageSyncRun.findFirst({
           where: {

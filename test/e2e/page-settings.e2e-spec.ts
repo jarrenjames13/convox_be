@@ -70,6 +70,98 @@ describe('Facebook Page configuration (E2E)', () => {
     await app?.close();
   });
 
+  it('allows all roles to manage shared quick replies across active Pages', async () => {
+    const sharedTitle = `Shared greeting ${suffix}`;
+    const legacyTitle = `Existing greeting ${suffix}`;
+    const metaIds = ['a', 'b', 'inactive'].map(
+      (key) => `quick-reply-${key}-${suffix}`,
+    );
+    try {
+      const [first, second, inactive] = await Promise.all(
+        metaIds.map((metaPageId, index) =>
+          prisma.facebookPage.create({
+            data: { metaPageId, name: metaPageId, isActive: index !== 2 },
+          }),
+        ),
+      );
+      const agent = await prisma.user.findFirstOrThrow({
+        where: { id: { in: userIds }, role: 'AGENT' },
+      });
+      await prisma.pageAgent.createMany({
+        data: [first, second, inactive].map((page) => ({
+          pageId: page.id,
+          agentId: agent.id,
+        })),
+      });
+      const legacy = await prisma.pageQuickReply.create({
+        data: {
+          pageId: first.id,
+          title: legacyTitle,
+          content: 'Existing shared text',
+        },
+      });
+      const created = body<{ id: string; pageId: string | null }>(
+        await appRequest()
+          .post('/api/v1/quick-replies')
+          .set(bearer(agentToken))
+          .send({ title: sharedTitle, content: 'New shared text' })
+          .expect(201),
+      );
+      expect(created.pageId).toBeNull();
+      for (const token of [agentToken, adminToken, superAdminToken]) {
+        await appRequest()
+          .get('/api/v1/quick-replies')
+          .set(bearer(token))
+          .expect(200);
+        await appRequest()
+          .patch(`/api/v1/quick-replies/${created.id}`)
+          .set(bearer(token))
+          .send({ content: 'Updated shared text' })
+          .expect(200);
+      }
+      await appRequest().get('/api/v1/quick-replies').expect(401);
+      await appRequest()
+        .get(`/api/v1/pages/${inactive.id}/quick-replies`)
+        .set(bearer(agentToken))
+        .expect(404);
+
+      for (const page of [first, second]) {
+        const response = await appRequest()
+          .get(`/api/v1/pages/${page.id}/quick-replies`)
+          .set(bearer(agentToken))
+          .expect(200);
+        const items = body<{ items: Array<{ id: string; pageId: string }> }>(
+          response,
+        ).items;
+        expect(items.find(({ id }) => id === created.id)?.pageId).toBe(page.id);
+        expect(items.find(({ id }) => id === legacy.id)?.pageId).toBe(page.id);
+      }
+
+      await appRequest()
+        .delete(`/api/v1/quick-replies/${created.id}`)
+        .set(bearer(agentToken))
+        .expect(200);
+      const available = body<{ items: Array<{ id: string }> }>(
+        await appRequest()
+          .get(`/api/v1/pages/${second.id}/quick-replies`)
+          .set(bearer(agentToken))
+          .expect(200),
+      );
+      expect(available.items.some(({ id }) => id === created.id)).toBe(false);
+      await prisma.facebookPage.delete({ where: { id: first.id } });
+      await expect(
+        prisma.pageQuickReply.findUnique({ where: { id: legacy.id } }),
+      ).resolves.toMatchObject({ pageId: null, title: legacyTitle });
+    } finally {
+      await prisma.pageQuickReply.deleteMany({
+        where: { title: { in: [sharedTitle, legacyTitle] } },
+      });
+      await prisma.facebookPage.deleteMany({
+        where: { metaPageId: { in: metaIds } },
+      });
+    }
+  });
+
   it('restricts Page settings to Super Admin and keeps credentials write-only', async () => {
     await appRequest()
       .get('/api/v1/pages/config')
@@ -236,10 +328,13 @@ describe('Facebook Page configuration (E2E)', () => {
       .post(`/api/v1/pages/${pageA.id}/connection-check`)
       .set(bearer(superAdminToken))
       .expect(200);
-    expect(body<{ verified: boolean }>(failedCheck).verified).toBe(false);
-    expect(body<PageConnectionCheck>(failedCheck).page.connectionStatus).toBe(
-      'UNHEALTHY',
-    );
+    const failedResult = body<PageConnectionCheck>(failedCheck);
+    expect(failedResult).toMatchObject({
+      verified: false,
+      page: { connectionStatus: 'UNHEALTHY' },
+    });
+    expect(failedResult.message).toContain('belongs to a different Meta app');
+    expect(JSON.stringify(failedResult)).not.toContain(appSecret);
 
     mockConnectionCheck(appId);
     const checked = await appRequest()
@@ -444,6 +539,7 @@ type PageConfiguration = {
 
 type PageConnectionCheck = {
   verified: boolean;
+  message: string;
   page: PageConfiguration;
 };
 

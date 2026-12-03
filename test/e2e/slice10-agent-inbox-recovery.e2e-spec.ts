@@ -572,7 +572,7 @@ describe('Slice 10 assigned inbox lifecycle and recovery (E2E)', () => {
       await appRequest()
         .patch(`/api/v1/conversations/${conversationId}/status`)
         .set(bearer(agentB.accessToken))
-        .send({ status: ConversationStatus.RESOLVED })
+        .send({ status: ConversationStatus.RESOLVED, outcome: 'No response' })
         .expect(200),
     );
     expect(resolved.status).toBe(ConversationStatus.RESOLVED);
@@ -601,6 +601,36 @@ describe('Slice 10 assigned inbox lifecycle and recovery (E2E)', () => {
         })
       ).items.map((item) => item.id),
     ).not.toContain(conversationId);
+    await appRequest()
+      .patch(`/api/v1/conversations/${conversationId}/status`)
+      .set(bearer(agentB.accessToken))
+      .send({ status: ConversationStatus.UNASSIGNED })
+      .expect(409);
+    await appRequest()
+      .patch(`/api/v1/conversations/${conversationId}/status`)
+      .set(bearer(supervisor.accessToken))
+      .send({ status: ConversationStatus.CLOSED })
+      .expect(200);
+    const reopened = body<{ id: string; status: ConversationStatus }>(
+      await appRequest()
+        .patch(`/api/v1/conversations/${conversationId}/status`)
+        .set(bearer(supervisor.accessToken))
+        .send({ status: ConversationStatus.UNASSIGNED })
+        .expect(200),
+    );
+    expect(reopened.id).toBe(conversationId);
+    expect([
+      ConversationStatus.ASSIGNED,
+      ConversationStatus.UNASSIGNED,
+    ]).toContain(reopened.status);
+    expect(
+      await prisma.auditLog.findFirst({
+        where: { action: 'conversation.reopened', resourceId: conversationId },
+      }),
+    ).toMatchObject({
+      actorUserId: supervisor.id,
+      metadata: { previousStatus: ConversationStatus.CLOSED },
+    });
   });
 
   it('sends a supported media attachment once and stores only safe message metadata', async () => {

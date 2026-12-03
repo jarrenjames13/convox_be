@@ -70,8 +70,10 @@ describe('PageHistorySyncService', () => {
     expect(queue.add).not.toHaveBeenCalled();
   });
 
-  it('blocks reconciliation until a confirmed backward-cutoff backfill is complete', async () => {
+  it('queues reconciliation while a confirmed history backfill is pending', async () => {
+    const run = makeRun({ mode: PageSyncMode.RECONCILIATION });
     const { service, queue } = makeHarness({
+      run,
       page: { liveCutoverAt: new Date(), backfillPending: true },
     });
 
@@ -80,8 +82,8 @@ describe('PageHistorySyncService', () => {
         pageId: 'page-1',
         mode: PageSyncMode.RECONCILIATION,
       }),
-    ).rejects.toMatchObject({ code: 'PAGE_BACKFILL_PENDING' });
-    expect(queue.add).not.toHaveBeenCalled();
+    ).resolves.toEqual(run);
+    expect(queue.add).toHaveBeenCalledTimes(1);
   });
 
   it('replays only failed runs and queues only the run identifier', async () => {
@@ -396,7 +398,7 @@ function baseRun() {
   return {
     id: 'run-1',
     pageId: 'page-1',
-    mode: PageSyncMode.INITIAL_BACKFILL,
+    mode: PageSyncMode.INITIAL_BACKFILL as PageSyncMode,
     status: PageSyncStatus.QUEUED,
     cutoffAtSnapshot: new Date('2026-01-01T00:00:00.000Z'),
     pagesScanned: 0,

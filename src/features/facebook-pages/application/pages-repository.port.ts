@@ -43,7 +43,7 @@ export interface PageCredentialRecord {
 export interface PageAgentInput {
   pageId: string;
   agentId: string;
-  maxActiveConversations?: number;
+  maxActiveConversations?: number | null;
   actorUserId: string;
   ipAddress?: string;
   userAgent?: string;

@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   AssignmentType,
   ConversationStatus,
@@ -39,6 +39,9 @@ export class ConversationAgentResponseDto {
 }
 
 export class ConversationMessagePreviewResponseDto {
+  @ApiPropertyOptional({ enum: ['automated'] })
+  replyOrigin?: 'automated';
+
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
@@ -47,6 +50,9 @@ export class ConversationMessagePreviewResponseDto {
 
   @ApiProperty({ enum: MessageType, enumName: 'MessageType' })
   messageType!: MessageType;
+
+  @ApiPropertyOptional({ type: Boolean })
+  isGif?: boolean;
 
   @ApiProperty({ type: String, nullable: true })
   content!: string | null;
@@ -140,6 +146,12 @@ export class ConversationBaseResponseDto {
 }
 
 export class ConversationSummaryResponseDto extends ConversationBaseResponseDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  replyReviewMessageId?: string;
+
+  @ApiPropertyOptional({ enum: ['likely_human', 'unknown'] })
+  replyReviewVerdict?: 'likely_human' | 'unknown';
+
   @ApiProperty({ type: ConversationMessagePreviewResponseDto, isArray: true })
   messages!: ConversationMessagePreviewResponseDto[];
 }
@@ -192,7 +204,24 @@ export class ConversationDetailResponseDto extends ConversationBaseResponseDto {
   assignments!: ConversationAssignmentResponseDto[];
 }
 
+class ConversationTabCountsDto {
+  @ApiProperty()
+  unread!: number;
+
+  @ApiProperty()
+  needsReply!: number;
+
+  @ApiPropertyOptional()
+  overdue?: number;
+}
+
 export class ConversationListResponseDto {
+  @ApiPropertyOptional({ type: ConversationTabCountsDto })
+  tabCounts?: ConversationTabCountsDto;
+
+  @ApiPropertyOptional({ type: Number })
+  unverifiedReplyTotal?: number;
+
   @ApiProperty({ type: ConversationSummaryResponseDto, isArray: true })
   items!: ConversationSummaryResponseDto[];
 
@@ -230,6 +259,24 @@ export class ConversationMessageResponseDto {
 
   @ApiProperty({ type: 'object', nullable: true, additionalProperties: true })
   metadata!: Record<string, unknown> | null;
+  @ApiPropertyOptional({
+    enum: [
+      'customer',
+      'human',
+      'automated',
+      'system',
+      'unverified',
+      'unknown',
+      'likely_human',
+    ],
+  })
+  replyOrigin?: string;
+
+  @ApiPropertyOptional({ type: Object })
+  replyClassification?: Record<string, unknown>;
+
+  @ApiPropertyOptional({ type: Object })
+  echoDiagnostics?: Record<string, unknown>;
 
   @ApiProperty({ type: String, format: 'date-time' })
   sentAt!: Date;

@@ -176,6 +176,337 @@ describe('conversation authorization matrix (E2E)', () => {
     });
   });
 
+  it('classifies stored attachment previews without exposing their metadata', async () => {
+    const examples = [
+      {
+        metadata: {
+          attachments: [{ type: 'image', payload: { sticker_id: 123 } }],
+        },
+        messageType: 'STICKER',
+      },
+      {
+        metadata: {
+          attachments: {
+            data: [{ image_data: { url: 'https://example.test/photo.png' } }],
+          },
+        },
+        messageType: 'IMAGE',
+      },
+      {
+        metadata: {
+          attachments: {
+            data: [{ file_url: 'https://example.test/guide.pdf' }],
+          },
+        },
+        messageType: 'FILE',
+      },
+      ...[false, true].map((renderAsSticker) => ({
+        metadata: {
+          attachments: {
+            data: [
+              {
+                mime_type: 'image/gif',
+                image_data: { render_as_sticker: renderAsSticker },
+              },
+            ],
+          },
+        },
+        messageType: renderAsSticker ? 'STICKER' : 'IMAGE',
+        ...(!renderAsSticker && { isGif: true }),
+      })),
+    ];
+    const message = await prisma.message.findFirstOrThrow({
+      where: { conversationId: conversationAId },
+      select: { id: true, content: true, messageType: true },
+    });
+    try {
+      for (const example of examples) {
+        await prisma.message.update({
+          where: { id: message.id },
+          data: {
+            messageType: 'OTHER',
+            content: null,
+            metadata: example.metadata,
+          },
+        });
+        const response = await list(agentA);
+        expect(response.items).toMatchObject([
+          {
+            id: conversationAId,
+            messages: [
+              {
+                messageType: example.messageType,
+                content: null,
+                ...('isGif' in example && example.isGif && { isGif: true }),
+              },
+            ],
+          },
+        ]);
+        expect(JSON.stringify(response)).not.toContain('"metadata"');
+      }
+    } finally {
+      await prisma.message.update({
+        where: { id: message.id },
+        data: {
+          messageType: message.messageType,
+          content: message.content,
+          metadata: {},
+        },
+      });
+    }
+  });
+
+  it('confirms only an eligible external reply to the latest customer turn', async () => {
+    const id = await createConversation(
+      agentA.id,
+      'External Reply Customer',
+      'A customer question',
+      'external-reply',
+    );
+    const unknownId = await createConversation(
+      agentA.id,
+      'Unknown Reply Customer',
+      'A customer question',
+      'unknown-reply',
+    );
+    const unknownConversation = await prisma.conversation.findUniqueOrThrow({
+      where: { id: unknownId },
+    });
+    await prisma.message.create({
+      data: {
+        conversationId: unknownId,
+        direction: 'OUTBOUND',
+        senderType: 'PAGE',
+        content: 'Here are our contact details.',
+        sentAt: new Date(unknownConversation.lastInboundAt!.getTime() + 10_000),
+      },
+    });
+    const automatedId = await createConversation(
+      agentA.id,
+      'Automated Greeting Customer',
+      'A customer question',
+      'automated-reply',
+    );
+    const automatedConversation = await prisma.conversation.findUniqueOrThrow({
+      where: { id: automatedId },
+    });
+    await prisma.message.create({
+      data: {
+        conversationId: automatedId,
+        direction: 'OUTBOUND',
+        senderType: 'PAGE',
+        content: 'Hi! Which degree would you like to pursue?',
+        sentAt: new Date(
+          automatedConversation.lastInboundAt!.getTime() + 1_000,
+        ),
+      },
+    });
+    const conversation = await prisma.conversation.findUniqueOrThrow({
+      where: { id },
+    });
+    const inboundAt = conversation.lastInboundAt!;
+    const timeAfterInbound = (seconds: number) =>
+      new Date(inboundAt.getTime() + seconds * 1_000);
+    const addPageReply = (content: string, sentAt: Date) =>
+      prisma.message.create({
+        data: {
+          conversationId: id,
+          direction: 'OUTBOUND',
+          senderType: 'PAGE',
+          content,
+          sentAt,
+          metadata: { tags: { data: [{ name: 'source:web' }] } },
+        },
+      });
+    try {
+      const ad = await addPageReply(
+        'Sample Customer replied to an ad.',
+        timeAfterInbound(-2),
+      );
+      const greeting = await addPageReply(
+        'Which degree would you like to pursue?',
+        timeAfterInbound(-1),
+      );
+      const automated = await addPageReply(
+        'Please let us know how we can help you.',
+        timeAfterInbound(1),
+      );
+      const human = await addPageReply(
+        'I checked the course schedule for you.',
+        timeAfterInbound(22),
+      );
+      await prisma.conversationReplyDeadline.create({
+        data: {
+          conversationId: id,
+          pageId,
+          currentOwnerAgentId: agentA.id,
+          assignmentVersion: 1,
+          replyWaitStartedAt: inboundAt,
+          replyDeadlineAt: timeAfterInbound(86_400),
+          replyTimeoutHours: 24,
+        },
+      });
+      const history = await appRequest()
+        .get(`/api/v1/conversations/${id}/messages`)
+        .set(bearer(agentA.accessToken))
+        .expect(200);
+      expect(body<{ items: unknown[] }>(history).items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: ad.id, replyOrigin: 'system' }),
+          expect.objectContaining({
+            id: greeting.id,
+            replyOrigin: 'automated',
+          }),
+          expect.objectContaining({
+            id: automated.id,
+            replyOrigin: 'automated',
+          }),
+          expect.objectContaining({
+            id: human.id,
+            replyOrigin: 'likely_human',
+          }),
+        ]),
+      );
+      const pendingReview = await appRequest()
+        .get('/api/v1/conversations')
+        .query({ unverifiedPageRepliesOnly: true, needsReplyOnly: true })
+        .set(bearer(agentA.accessToken))
+        .expect(200);
+      expect(
+        body<{ items: Array<{ id: string; replyReviewMessageId?: string }> }>(
+          pendingReview,
+        ).items,
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id, replyReviewMessageId: human.id }),
+        ]),
+      );
+      const orderedReview = body<{
+        items: Array<{ id: string; replyReviewVerdict?: string }>;
+      }>(pendingReview).items;
+      expect(orderedReview.slice(0, 2)).toMatchObject([
+        { id, replyReviewVerdict: 'likely_human' },
+        { id: unknownId, replyReviewVerdict: 'unknown' },
+      ]);
+      const firstPage = await appRequest()
+        .get('/api/v1/conversations')
+        .query({ unverifiedPageRepliesOnly: true, page: 1, limit: 1 })
+        .set(bearer(agentA.accessToken))
+        .expect(200);
+      expect(body(firstPage)).toMatchObject({
+        total: 2,
+        unverifiedReplyTotal: 2,
+        items: [{ id }],
+      });
+      const ordinaryInbox = await appRequest()
+        .get('/api/v1/conversations')
+        .query({ needsReplyOnly: true, limit: 1 })
+        .set(bearer(agentA.accessToken))
+        .expect(200);
+      expect(body(ordinaryInbox)).toMatchObject({ unverifiedReplyTotal: 2 });
+      const preview = await appRequest()
+        .get('/api/v1/conversations')
+        .query({ search: 'Automated Greeting Customer' })
+        .set(bearer(agentA.accessToken))
+        .expect(200);
+      expect(body(preview)).toMatchObject({
+        unverifiedReplyTotal: 0,
+        tabCounts: { needsReply: 1 },
+        items: [
+          {
+            id: automatedId,
+            needsReply: true,
+            messages: [{ replyOrigin: 'automated' }],
+          },
+        ],
+      });
+
+      const confirm = (token: string, messageId: string) =>
+        appRequest()
+          .post(
+            `/api/v1/conversations/${id}/messages/${messageId}/confirm-human-reply`,
+          )
+          .set(bearer(token));
+      await confirm(agentB.accessToken, human.id).expect(403);
+      await confirm(agentA.accessToken, ad.id).expect(409);
+      await confirm(agentA.accessToken, greeting.id).expect(409);
+      await confirm(agentA.accessToken, automated.id).expect(409);
+      await confirm(agentA.accessToken, automated.id)
+        .send({ decision: 'human', bulk: true })
+        .expect(409);
+      const result = await confirm(agentA.accessToken, human.id).expect(200);
+      expect(body(result)).toMatchObject({
+        needsReply: false,
+        lastHumanReplyAt: human.sentAt.toISOString(),
+      });
+      await confirm(agentA.accessToken, human.id).expect(200);
+      expect(
+        await prisma.auditLog.count({
+          where: {
+            resourceId: human.id,
+            action: 'message.external_reply_classified',
+            actorUserId: agentA.id,
+          },
+        }),
+      ).toBe(1);
+      expect(
+        await prisma.conversationReplyDeadline.findFirst({
+          where: { conversationId: id },
+        }),
+      ).toMatchObject({ state: 'COMPLETED', completedAt: human.sentAt });
+      await appRequest()
+        .get('/api/v1/audit-logs/reply-classification')
+        .set(bearer(agentA.accessToken))
+        .expect(403);
+      const report = await appRequest()
+        .get('/api/v1/audit-logs/reply-classification')
+        .set(bearer(admin.accessToken))
+        .expect(200);
+      expect(body(report)).toMatchObject({
+        items: [{ code: 'LATENCY_OVER_20S', reviewed: 1 }],
+      });
+      const bulk = await appRequest()
+        .post('/api/v1/conversations/reply-review/bulk')
+        .set(bearer(agentA.accessToken))
+        .send({
+          decision: 'automated',
+          targets: [
+            { conversationId: id, messageId: human.id },
+            { conversationId: conversationBId, messageId: human.id },
+          ],
+        })
+        .expect(200);
+      expect(body(bulk)).toEqual({
+        succeeded: [{ conversationId: id, messageId: human.id }],
+      });
+      const asAutomated = await appRequest()
+        .get(`/api/v1/conversations/${id}`)
+        .set(bearer(agentA.accessToken))
+        .expect(200);
+      expect(body(asAutomated)).toMatchObject({
+        needsReply: true,
+        lastHumanReplyAt: null,
+      });
+      const undone = await confirm(agentA.accessToken, human.id)
+        .send({ decision: 'undo' })
+        .expect(200);
+      expect(body(undone)).toMatchObject({
+        needsReply: false,
+        lastHumanReplyAt: human.sentAt.toISOString(),
+      });
+      await prisma.conversation.update({
+        where: { id },
+        data: { lastInboundAt: timeAfterInbound(23) },
+      });
+      const newerTurn = await confirm(agentA.accessToken, human.id).expect(200);
+      expect(body(newerTurn)).toMatchObject({ needsReply: true });
+    } finally {
+      await prisma.conversation.deleteMany({
+        where: { id: { in: [id, unknownId, automatedId] } },
+      });
+    }
+  });
+
   it('applies the same visibility rules to detail, history, sends, and status', async () => {
     for (const supervisor of [superAdmin, admin]) {
       await appRequest()
@@ -260,7 +591,7 @@ describe('conversation authorization matrix (E2E)', () => {
       await appRequest()
         .patch(`/api/v1/conversations/${conversationAId}/status`)
         .set(bearer(outsider.accessToken))
-        .send({ status: 'RESOLVED' })
+        .send({ status: 'RESOLVED', outcome: 'No response' })
         .expect(403);
     }
   });

@@ -71,6 +71,9 @@ describe('MetaWebhookService', () => {
       senderType: 'PAGE',
       isMetaEcho: true,
       metaAppId: '123456789',
+      metadata: {
+        rawMetaEcho: { message: { app_id: 123456789, is_echo: true } },
+      },
       content: 'Hi',
     });
   });

@@ -1,3 +1,4 @@
+import { replyOrigin } from '../../messages/domain/reply-origin';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
@@ -66,10 +67,12 @@ type PageLock = {
   isActive: boolean;
   cutoffAt: Date | null;
   liveCutoverAt: Date | null;
+  backfillPending: boolean;
 };
 
 const SYNCABLE_STATUSES = [PageSyncStatus.QUEUED, PageSyncStatus.COOLDOWN];
 const GRAPH_REQUEST_INTERVAL_MS = 500;
+const RECONCILIATION_OVERLAP_MS = 15 * 60 * 1000;
 
 @Injectable()
 export class PageHistorySyncProcessor {
@@ -130,7 +133,29 @@ export class PageHistorySyncProcessor {
         credentials,
         run.conversationCursor,
       );
-      await this.processConversationPage(run, conversationPage, credentials);
+      const previous =
+        run.mode === PageSyncMode.RECONCILIATION
+          ? await this.prisma.pageSyncRun.findFirst({
+              where: {
+                pageId: run.pageId,
+                mode: PageSyncMode.RECONCILIATION,
+                status: PageSyncStatus.COMPLETED,
+                cutoffAtSnapshot: run.page.cutoffAt,
+                createdAt: { lt: run.createdAt },
+              },
+              orderBy: { createdAt: 'desc' },
+              select: { createdAt: true },
+            })
+          : null;
+      const recentSince = previous
+        ? new Date(previous.createdAt.getTime() - RECONCILIATION_OVERLAP_MS)
+        : null;
+      await this.processConversationPage(
+        run,
+        conversationPage,
+        credentials,
+        recentSince,
+      );
     } catch (error) {
       await this.recordFailure(run.id, run.attempts, error);
     }
@@ -154,6 +179,7 @@ export class PageHistorySyncProcessor {
     },
     page: MetaPageHistoryPage,
     credentials: FacebookPageCredentials,
+    recentSince: Date | null,
   ): Promise<void> {
     const conversations = page.items
       .map((item) => parseConversation(item, credentials.metaPageId))
@@ -181,10 +207,13 @@ export class PageHistorySyncProcessor {
       const skippedBeforeCutoff = await this.skipBeforeCutoff(
         run.id,
         run.pageId,
-        conversation,
+        conversations.slice(index),
         run.attempts,
+        run.mode,
+        recentSince,
       );
       if (skippedBeforeCutoff) {
+        index += skippedBeforeCutoff - 1;
         resumeMessagesAfter = undefined;
         continue;
       }
@@ -202,7 +231,14 @@ export class PageHistorySyncProcessor {
           after,
         );
         messagePagesThisRun += 1;
-        complete = messagesPage.nextCursor === null;
+        const reachedRecentBoundary =
+          recentSince !== null &&
+          messagesPage.items.length > 0 &&
+          messagesPage.items.every((message) => {
+            const sentAt = parseDate(message.created_time);
+            return sentAt !== null && sentAt < recentSince;
+          });
+        complete = messagesPage.nextCursor === null || reachedRecentBoundary;
         await this.persistMessagePage({
           runId: run.id,
           attempt: run.attempts,
@@ -210,7 +246,8 @@ export class PageHistorySyncProcessor {
           pageMetaId: credentials.metaPageId,
           conversation,
           messages: messagesPage.items,
-          nextCursor: messagesPage.nextCursor,
+          nextCursor: complete ? null : messagesPage.nextCursor,
+          recentSince,
           complete,
           mode: run.mode,
           liveCutoverAt: run.page.liveCutoverAt,
@@ -233,7 +270,9 @@ export class PageHistorySyncProcessor {
       run.pageId,
       run.mode,
       page,
+      conversations,
       run.attempts,
+      recentSince,
     );
   }
 
@@ -278,38 +317,44 @@ export class PageHistorySyncProcessor {
   private async skipBeforeCutoff(
     runId: string,
     pageId: string,
-    conversation: HistoryConversation,
+    conversations: HistoryConversation[],
     attempt: number,
-  ): Promise<boolean> {
+    mode: PageSyncMode,
+    recentSince: Date | null,
+  ): Promise<number> {
     return this.prisma.$transaction(async (transaction) => {
       const page = await lockPage(transaction, pageId);
       if (!page.isActive) this.pageInactive();
       await assertRunLease(transaction, runId, attempt);
-      const old = Boolean(
-        page.cutoffAt &&
-        conversation.updatedAt &&
-        conversation.updatedAt < page.cutoffAt,
-      );
+      const liveOnly =
+        mode === PageSyncMode.RECONCILIATION && page.backfillPending;
+      const skipped: string[] = [];
+      for (const conversation of conversations) {
+        if (!isBeforeHistoryWindow(conversation, page, liveOnly, recentSince))
+          break;
+        skipped.push(conversation.id);
+      }
+      const checkpoint = skipped.at(-1);
       await transaction.pageSyncRun.update({
         where: { id: runId },
         data: {
           cutoffAtSnapshot: page.cutoffAt,
-          ...(old
+          ...(checkpoint
             ? {
-                currentMetaConversationId: conversation.id,
+                currentMetaConversationId: checkpoint,
                 messagesCursor: null,
-                conversationsScanned: { increment: 1 },
+                conversationsScanned: { increment: skipped.length },
               }
             : {}),
         },
       });
-      if (old) {
+      if (checkpoint && !liveOnly && recentSince === null) {
         await transaction.pageConversationSync.updateMany({
-          where: { pageId, metaConversationId: conversation.id },
+          where: { pageId, metaConversationId: { in: skipped } },
           data: { historyComplete: true, syncedAt: new Date() },
         });
       }
-      return old;
+      return skipped.length;
     });
   }
 
@@ -324,18 +369,25 @@ export class PageHistorySyncProcessor {
     complete: boolean;
     mode: PageSyncMode;
     liveCutoverAt: Date | null;
+    recentSince: Date | null;
   }): Promise<void> {
-    const liveCutoverAt = input.liveCutoverAt;
+    const { recentSince, liveCutoverAt } = input;
+    const messages = recentSince
+      ? input.messages.filter((message) => {
+          const sentAt = parseDate(message.created_time);
+          return sentAt !== null && sentAt >= recentSince;
+        })
+      : input.messages;
     if (input.mode === PageSyncMode.RECONCILIATION && liveCutoverAt !== null) {
       await this.touchRunLease(input.runId, input.attempt);
-      await this.routeMissedLiveMessages({ ...input, liveCutoverAt });
+      await this.routeMissedLiveMessages({ ...input, messages, liveCutoverAt });
     }
     await this.prisma.$transaction(async (transaction) => {
       const page = await lockPage(transaction, input.pageId);
       if (!page.isActive) this.pageInactive();
       await assertRunLease(transaction, input.runId, input.attempt);
 
-      const mapped = input.messages
+      const mapped = messages
         .map((message) =>
           parseMessage(
             message,
@@ -347,6 +399,15 @@ export class PageHistorySyncProcessor {
       const cutoffScoped = mapped.filter(
         (message) => !page.cutoffAt || message.sentAt >= page.cutoffAt,
       );
+      const liveOnly =
+        input.mode === PageSyncMode.RECONCILIATION && page.backfillPending;
+      const historyProgress =
+        liveOnly || recentSince !== null
+          ? {}
+          : {
+              historyComplete: input.complete,
+              syncedAt: input.complete ? new Date() : null,
+            };
       const isNonRoutingImport =
         input.mode === PageSyncMode.INITIAL_BACKFILL ||
         input.mode === PageSyncMode.BACKFILL;
@@ -355,18 +416,14 @@ export class PageHistorySyncProcessor {
           ? cutoffScoped.filter(
               (message) => message.sentAt < page.liveCutoverAt!,
             )
-          : cutoffScoped;
+          : liveOnly
+            ? cutoffScoped.filter(
+                (message) =>
+                  page.liveCutoverAt !== null &&
+                  message.sentAt >= page.liveCutoverAt,
+              )
+            : cutoffScoped;
       const outOfScopeCount = input.messages.length - inScope.length;
-      const latestMessageAt = inScope.reduce<Date | null>(
-        (latest, message) =>
-          !latest || message.sentAt > latest ? message.sentAt : latest,
-        null,
-      );
-      const earliestMessageAt = inScope.reduce<Date | null>(
-        (earliest, message) =>
-          !earliest || message.sentAt < earliest ? message.sentAt : earliest,
-        null,
-      );
       const customerPsid =
         input.conversation.customerPsid ??
         findCustomerPsid(input.messages, input.pageMetaId);
@@ -411,16 +468,12 @@ export class PageHistorySyncProcessor {
               metaConversationId: input.conversation.id,
               conversationId: graphConversation.id,
               metaUpdatedAt,
-              historyComplete: input.complete,
+              ...historyProgress,
               messageCount: 0,
-              ...(input.complete ? { syncedAt: new Date() } : {}),
             },
             update: {
               metaUpdatedAt,
-              historyComplete: input.complete,
-              ...(input.complete
-                ? { syncedAt: new Date() }
-                : { syncedAt: null }),
+              ...historyProgress,
             },
           });
         }
@@ -471,6 +524,13 @@ export class PageHistorySyncProcessor {
         select: { id: true },
       });
 
+      const conversationSelect = {
+        id: true,
+        pageId: true,
+        contactId: true,
+        metaConversationId: true,
+        openedAt: true,
+      } satisfies Prisma.ConversationSelect;
       const graphConversation = await transaction.conversation.findUnique({
         where: {
           pageId_metaConversationId: {
@@ -478,126 +538,132 @@ export class PageHistorySyncProcessor {
             metaConversationId: input.conversation.id,
           },
         },
+        select: conversationSelect,
+      });
+      const existingMessages = await transaction.message.findMany({
+        where: {
+          metaMessageId: {
+            in: inScope.map(({ metaMessageId }) => metaMessageId),
+          },
+        },
         select: {
-          id: true,
-          contactId: true,
-          metaConversationId: true,
-          status: true,
-          assignedAgentId: true,
-          resolvedAt: true,
-          openedAt: true,
+          metaMessageId: true,
+          conversation: { select: conversationSelect },
         },
       });
-      const messageIds = inScope.map(({ metaMessageId }) => metaMessageId);
-      const existingMessages = messageIds.length
-        ? await transaction.message.findMany({
-            where: { metaMessageId: { in: messageIds } },
-            select: {
-              metaMessageId: true,
-              conversationId: true,
-              conversation: {
-                select: {
-                  id: true,
-                  pageId: true,
-                  contactId: true,
-                  metaConversationId: true,
-                  status: true,
-                  assignedAgentId: true,
-                  resolvedAt: true,
-                  openedAt: true,
-                },
-              },
-            },
-          })
-        : [];
-
-      let conversationId = graphConversation?.id;
-      let createdConversation = false;
-      const linkedConversation = existingMessages[0]?.conversation;
+      const matchedConversations = existingMessages.map(
+        ({ conversation }) => conversation,
+      );
       if (
-        new Set(existingMessages.map(({ conversationId }) => conversationId))
-          .size > 1
+        (graphConversation && graphConversation.contactId !== contact.id) ||
+        matchedConversations.some(
+          (conversation) =>
+            conversation.pageId !== input.pageId ||
+            conversation.contactId !== contact.id ||
+            (conversation.metaConversationId !== null &&
+              conversation.metaConversationId !== input.conversation.id),
+        )
       ) {
         this.threadConflict();
       }
-      if (graphConversation && graphConversation.contactId !== contact.id) {
-        this.threadConflict();
+
+      const byOpeningDate = (
+        left: { id: string; openedAt: Date },
+        right: { id: string; openedAt: Date },
+      ) =>
+        left.openedAt.getTime() - right.openedAt.getTime() ||
+        left.id.localeCompare(right.id);
+      const linkedConversation =
+        graphConversation ?? matchedConversations.sort(byOpeningDate)[0];
+      const earliestMessageAt = new Date(
+        Math.min(...inScope.map(({ sentAt }) => sentAt.getTime())),
+      );
+      const latestMessageAt = new Date(
+        Math.max(...inScope.map(({ sentAt }) => sentAt.getTime())),
+      );
+      const canonicalConversation = linkedConversation
+        ? linkedConversation
+        : await transaction.conversation.create({
+            data: {
+              pageId: input.pageId,
+              contactId: contact.id,
+              metaConversationId: input.conversation.id,
+              status: 'RESOLVED',
+              openedAt: earliestMessageAt,
+              resolvedAt: latestMessageAt,
+            },
+            select: conversationSelect,
+          });
+      const conversationId = canonicalConversation.id;
+      const createdConversation = !linkedConversation;
+      if (linkedConversation?.metaConversationId === null) {
+        await transaction.conversation.update({
+          where: { id: conversationId },
+          data: { metaConversationId: input.conversation.id },
+        });
       }
-      if (linkedConversation) {
-        if (
-          linkedConversation.pageId !== input.pageId ||
-          linkedConversation.contactId !== contact.id ||
-          (linkedConversation.metaConversationId !== null &&
-            linkedConversation.metaConversationId !== input.conversation.id) ||
-          (conversationId && conversationId !== linkedConversation.id)
-        ) {
-          this.threadConflict();
-        }
-        conversationId = linkedConversation.id;
-        if (linkedConversation.metaConversationId === null) {
-          await transaction.conversation.update({
-            where: { id: linkedConversation.id },
-            data: { metaConversationId: input.conversation.id },
+
+      // Meta keeps one thread while Convox can open a new conversation after resolution.
+      // Keep the established provider link and use the local openings to place new messages.
+      const localConversations = await transaction.conversation.findMany({
+        where: {
+          pageId: input.pageId,
+          contactId: contact.id,
+          OR: [
+            { metaConversationId: null },
+            { metaConversationId: input.conversation.id },
+          ],
+        },
+        select: conversationSelect,
+      });
+      const episodes = [
+        ...new Map(
+          [
+            canonicalConversation,
+            ...localConversations,
+            ...matchedConversations,
+          ].map((conversation) => [conversation.id, conversation]),
+        ).values(),
+      ].sort(byOpeningDate);
+      const existingByMessage = new Map(
+        existingMessages.map(({ metaMessageId, conversation }) => [
+          metaMessageId,
+          conversation,
+        ]),
+      );
+      const fromEachConversation = new Map<
+        string,
+        { first: Date; last: Date }
+      >();
+      const toCreate: Prisma.MessageCreateManyInput[] = [];
+      for (const message of inScope) {
+        const stored = existingByMessage.get(message.metaMessageId);
+        const destination =
+          stored ??
+          episodes.findLast(({ openedAt }) => openedAt <= message.sentAt) ??
+          episodes[0];
+        const range = fromEachConversation.get(destination.id);
+        fromEachConversation.set(destination.id, {
+          first:
+            range && range.first < message.sentAt
+              ? range.first
+              : message.sentAt,
+          last:
+            range && range.last > message.sentAt ? range.last : message.sentAt,
+        });
+        if (!stored) {
+          toCreate.push({
+            conversationId: destination.id,
+            metaMessageId: message.metaMessageId,
+            direction: message.direction,
+            senderType: message.senderType,
+            messageType: message.messageType,
+            content: message.content,
+            metadata: message.metadata,
+            sentAt: message.sentAt,
           });
         }
       }
-      if (!conversationId) {
-        const created = await transaction.conversation.create({
-          data: {
-            pageId: input.pageId,
-            contactId: contact.id,
-            metaConversationId: input.conversation.id,
-            status: 'RESOLVED',
-            openedAt: earliestMessageAt ?? new Date(),
-            resolvedAt: latestMessageAt ?? new Date(),
-          },
-          select: { id: true },
-        });
-        conversationId = created.id;
-        createdConversation = true;
-      }
-
-      const existingConversation = linkedConversation ?? graphConversation;
-      if (
-        !createdConversation &&
-        earliestMessageAt &&
-        existingConversation &&
-        earliestMessageAt < existingConversation.openedAt
-      ) {
-        await transaction.conversation.update({
-          where: { id: conversationId },
-          data: { openedAt: earliestMessageAt },
-        });
-      }
-      if (
-        !createdConversation &&
-        latestMessageAt &&
-        existingConversation?.status === 'RESOLVED' &&
-        existingConversation.assignedAgentId === null &&
-        (!existingConversation.resolvedAt ||
-          latestMessageAt > existingConversation.resolvedAt)
-      ) {
-        await transaction.conversation.update({
-          where: { id: conversationId },
-          data: { resolvedAt: latestMessageAt },
-        });
-      }
-
-      const duplicateIds = new Set(
-        existingMessages.map(({ metaMessageId }) => metaMessageId),
-      );
-      const toCreate = inScope
-        .filter(({ metaMessageId }) => !duplicateIds.has(metaMessageId))
-        .map((message) => ({
-          conversationId,
-          metaMessageId: message.metaMessageId,
-          direction: message.direction,
-          senderType: message.senderType,
-          messageType: message.messageType,
-          content: message.content,
-          metadata: message.metadata,
-          sentAt: message.sentAt,
-        }));
       const inserted = toCreate.length
         ? await transaction.message.createMany({
             data: toCreate,
@@ -605,15 +671,19 @@ export class PageHistorySyncProcessor {
           })
         : { count: 0 };
 
-      if (latestMessageAt) {
+      for (const episode of episodes) {
+        const range = fromEachConversation.get(episode.id);
+        if (!range) continue;
         await transaction.$executeRaw`
           UPDATE conversations
-          SET last_message_at = CASE
-            WHEN last_message_at IS NULL OR last_message_at < ${latestMessageAt}
-              THEN ${latestMessageAt}
-            ELSE last_message_at
-          END
-          WHERE id = ${conversationId}::uuid
+          SET opened_at = LEAST(opened_at, ${range.first}),
+              last_message_at = GREATEST(last_message_at, ${range.last}),
+              resolved_at = CASE
+                WHEN status = 'RESOLVED' AND assigned_agent_id IS NULL
+                  THEN GREATEST(resolved_at, ${range.last})
+                ELSE resolved_at
+              END
+          WHERE id = ${episode.id}::uuid
         `;
       }
 
@@ -644,16 +714,14 @@ export class PageHistorySyncProcessor {
           metaConversationId: input.conversation.id,
           conversationId,
           metaUpdatedAt,
-          historyComplete: input.complete,
+          ...historyProgress,
           messageCount: inserted.count,
-          ...(input.complete ? { syncedAt: new Date() } : {}),
         },
         update: {
           conversationId,
           metaUpdatedAt,
-          historyComplete: input.complete,
+          ...historyProgress,
           messageCount: { increment: inserted.count },
-          syncedAt: input.complete ? new Date() : null,
           lastErrorCode: null,
         },
       });
@@ -697,6 +765,10 @@ export class PageHistorySyncProcessor {
         (message): message is HistoryMessage =>
           message !== null &&
           message.direction === MessageDirection.INBOUND &&
+          replyOrigin({
+            ...message,
+            metadata: (message.metadata ?? null) as Prisma.JsonValue,
+          }) !== 'system' &&
           message.sentAt >= input.liveCutoverAt,
       )
       .sort(
@@ -715,10 +787,6 @@ export class PageHistorySyncProcessor {
       ) {
         continue;
       }
-      await this.prepareHistoricalThreadForReopen(
-        input.pageId,
-        input.conversation.id,
-      );
       const incoming: NormalizedIncomingMessage = {
         pageMetaId: input.pageMetaId,
         metaMessageId: normalized.metaMessageId,
@@ -734,28 +802,6 @@ export class PageHistorySyncProcessor {
       };
       await this.incomingMessages.process(incoming);
     }
-  }
-
-  private async prepareHistoricalThreadForReopen(
-    pageId: string,
-    metaConversationId: string,
-  ): Promise<void> {
-    await this.prisma.$transaction(async (transaction) => {
-      const page = await lockPage(transaction, pageId);
-      if (!page.isActive) this.pageInactive();
-      const conversation = await transaction.conversation.findUnique({
-        where: {
-          pageId_metaConversationId: { pageId, metaConversationId },
-        },
-        select: { id: true, status: true },
-      });
-      if (conversation?.status === 'RESOLVED') {
-        await transaction.conversation.update({
-          where: { id: conversation.id },
-          data: { resolvedAt: new Date(), closedAt: null },
-        });
-      }
-    });
   }
 
   private async currentPageWindow(pageId: string): Promise<{
@@ -796,20 +842,37 @@ export class PageHistorySyncProcessor {
     pageId: string,
     mode: PageSyncMode,
     page: MetaPageHistoryPage,
+    conversations: HistoryConversation[],
     attempt: number,
+    recentSince: Date | null,
   ): Promise<void> {
     let continueRun = false;
     await this.prisma.$transaction(async (transaction) => {
       const currentPage = await lockPage(transaction, pageId);
       if (!currentPage.isActive) this.pageInactive();
       await assertRunLease(transaction, runId, attempt);
-      const complete = page.nextCursor === null;
+      const liveOnly =
+        mode === PageSyncMode.RECONCILIATION && currentPage.backfillPending;
+      // Meta can return mixed timestamps within a batch. Finish only after
+      // checking a whole batch and confirming every thread is out of scope.
+      const reachedCutoff =
+        conversations.length > 0 &&
+        conversations.length === page.items.length &&
+        conversations.every((conversation) =>
+          isBeforeHistoryWindow(
+            conversation,
+            currentPage,
+            liveOnly,
+            recentSince,
+          ),
+        );
+      const complete = page.nextCursor === null || reachedCutoff;
       const now = new Date();
       await transaction.pageSyncRun.update({
         where: { id: runId },
         data: {
           cutoffAtSnapshot: currentPage.cutoffAt,
-          conversationCursor: page.nextCursor,
+          conversationCursor: complete ? null : page.nextCursor,
           currentMetaConversationId: null,
           messagesCursor: null,
           pagesScanned: { increment: 1 },
@@ -974,6 +1037,22 @@ export class PageHistorySyncProcessor {
   }
 }
 
+function isBeforeHistoryWindow(
+  conversation: HistoryConversation,
+  page: { cutoffAt: Date | null; liveCutoverAt: Date | null },
+  liveOnly: boolean,
+  recentSince: Date | null,
+): boolean {
+  if (liveOnly && page.liveCutoverAt === null) return true;
+  const updatedAt = conversation.updatedAt;
+  if (!updatedAt) return false;
+  return (
+    (recentSince !== null && updatedAt < recentSince) ||
+    (page.cutoffAt !== null && updatedAt < page.cutoffAt) ||
+    (liveOnly && page.liveCutoverAt !== null && updatedAt < page.liveCutoverAt)
+  );
+}
+
 async function lockPage(
   transaction: Prisma.TransactionClient,
   pageId: string,
@@ -995,6 +1074,7 @@ async function lockPage(
       isActive: true,
       cutoffAt: true,
       liveCutoverAt: true,
+      backfillPending: true,
     },
   });
 }
@@ -1078,7 +1158,15 @@ function parseMessage(
   const attachmentType =
     isRecord(firstAttachment) && typeof firstAttachment.type === 'string'
       ? firstAttachment.type.toLowerCase()
-      : '';
+      : isRecord(firstAttachment)
+        ? firstAttachment.image_data
+          ? 'image'
+          : firstAttachment.video_data
+            ? 'video'
+            : firstAttachment.file_url
+              ? 'file'
+              : ''
+        : '';
   const messageType = mapMessageType(value, attachmentType);
   const metadata = sanitizeMetadata({
     ...(attachments ? { attachments } : {}),

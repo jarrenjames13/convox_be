@@ -82,6 +82,21 @@ const rules: MediaTypeRule[] = [
       (bytes.subarray(0, 3).toString('ascii') === 'ID3' ||
         (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)),
   },
+  {
+    mimeType: 'application/pdf',
+    extension: '.pdf',
+    attachmentType: 'file',
+    messageType: MessageType.FILE,
+    signature: (bytes) => bytes.subarray(0, 5).toString('ascii') === '%PDF-',
+  },
+  {
+    mimeType:
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    extension: '.docx',
+    attachmentType: 'file',
+    messageType: MessageType.FILE,
+    signature: hasWordPackage,
+  },
 ];
 
 const blockedExtensions = new Set([
@@ -160,6 +175,44 @@ export function validateMediaAttachment(
     messageType: rule.messageType,
     bytes: Buffer.from(file.buffer),
   };
+}
+
+// Read the ZIP directory only. The document is forwarded without extracting entries.
+function hasWordPackage(bytes: Buffer): boolean {
+  if (bytes.length < 22 || bytes.readUInt32LE(0) !== 0x04034b50) return false;
+  const endSignature = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+  const end = bytes.lastIndexOf(endSignature, bytes.length - 22);
+  if (end < 0 || end + 22 + bytes.readUInt16LE(end + 20) !== bytes.length)
+    return false;
+  const count = bytes.readUInt16LE(end + 10);
+  let offset = bytes.readUInt32LE(end + 16);
+  if (
+    bytes.readUInt32LE(end + 4) !== 0 ||
+    bytes.readUInt16LE(end + 8) !== count ||
+    count === 0xffff ||
+    offset + bytes.readUInt32LE(end + 12) !== end
+  )
+    return false;
+
+  let hasContentTypes = false;
+  let hasDocument = false;
+  for (let index = 0; index < count; index++) {
+    if (offset + 46 > end || bytes.readUInt32LE(offset) !== 0x02014b50)
+      return false;
+    if (bytes.readUInt16LE(offset + 8) & 1) return false;
+    const nameEnd = offset + 46 + bytes.readUInt16LE(offset + 28);
+    const next =
+      nameEnd +
+      bytes.readUInt16LE(offset + 30) +
+      bytes.readUInt16LE(offset + 32);
+    if (next > end) return false;
+    const name = bytes.toString('utf8', offset + 46, nameEnd);
+    if (/(^|\/)vbaproject(?:signature)?\.bin$/i.test(name)) return false;
+    hasContentTypes ||= name === '[Content_Types].xml';
+    hasDocument ||= name === 'word/document.xml';
+    offset = next;
+  }
+  return offset === end && hasContentTypes && hasDocument;
 }
 
 function sanitizeFileName(input: string, extension: string): string {

@@ -57,7 +57,8 @@ describe('MetaPageHistoryClient', () => {
       'https://graph.facebook.com/v26.0/thread%2Fwith%3Freserved%3Dchars/messages',
       {
         params: {
-          fields: 'id,created_time,from,to,message,attachments,sticker,tags',
+          fields:
+            'id,created_time,from,to,message,attachments{id,mime_type,name,size,image_data,file_url,video_data},sticker,tags',
           limit: 100,
         },
         headers: { Authorization: 'Bearer synthetic-page-token' },

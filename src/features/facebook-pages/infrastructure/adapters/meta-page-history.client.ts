@@ -56,7 +56,7 @@ export class MetaPageHistoryError extends Error {
 
 const CONVERSATION_FIELDS = 'id,updated_time,participants{id,name}';
 const MESSAGE_FIELDS =
-  'id,created_time,from,to,message,attachments,sticker,tags';
+  'id,created_time,from,to,message,attachments{id,mime_type,name,size,image_data,file_url,video_data},sticker,tags';
 const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80001, 80006]);
 const GRAPH_REQUEST_TIMEOUT_MS = 10_000;
 const GRAPH_VERSION_PATTERN = /^v\d{1,3}\.\d{1,2}$/;
