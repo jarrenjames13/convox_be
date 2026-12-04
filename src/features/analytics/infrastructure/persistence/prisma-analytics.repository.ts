@@ -106,6 +106,36 @@ const AUTOMATED_MARKER = Prisma.sql`(
   )
 )`;
 
+// A completed Meta scan can cover multiple local conversations. Only inherit
+// coverage for an unlinked conversation when its provider thread is unambiguous
+// and the scan reached activity at or after the local conversation opened.
+const CONVERSATION_HISTORY_COMPLETE = Prisma.sql`(
+  EXISTS (
+    SELECT 1 FROM page_conversation_syncs direct_sync
+    WHERE direct_sync.conversation_id = c.id
+      AND direct_sync.history_complete
+  )
+  OR (
+    c.meta_conversation_id IS NULL
+    AND EXISTS (
+      SELECT 1 FROM conversations linked
+      JOIN page_conversation_syncs thread_sync ON thread_sync.conversation_id = linked.id
+      WHERE linked.page_id = c.page_id
+        AND linked.contact_id = c.contact_id
+        AND linked.meta_conversation_id = thread_sync.meta_conversation_id
+        AND thread_sync.history_complete
+        AND thread_sync.synced_at >= c.opened_at
+        AND thread_sync.meta_updated_at >= c.opened_at
+        AND NOT EXISTS (
+          SELECT 1 FROM conversations other_thread
+          WHERE other_thread.page_id = c.page_id
+            AND other_thread.contact_id = c.contact_id
+            AND other_thread.meta_conversation_id <> linked.meta_conversation_id
+        )
+    )
+  )
+)`;
+
 function uuidList(values: string[]): Prisma.Sql {
   return Prisma.join(values.map((value) => Prisma.sql`${value}::uuid`));
 }
@@ -649,7 +679,7 @@ export class PrismaAnalyticsRepository implements AnalyticsRepository {
       ? await this.prisma.$queryRaw<PageCoverageRow[]>`
           SELECT p.id AS "pageId",
             count(DISTINCT c.id)::int AS "totalConversations",
-            count(DISTINCT c.id) FILTER (WHERE sync.history_complete = TRUE)::int AS "completeConversations"
+            count(DISTINCT c.id) FILTER (WHERE ${CONVERSATION_HISTORY_COMPLETE})::int AS "completeConversations"
           FROM facebook_pages p
           LEFT JOIN conversations c ON c.page_id = p.id AND (
             p.cutoff_at IS NULL OR EXISTS (
@@ -658,7 +688,6 @@ export class PrismaAnalyticsRepository implements AnalyticsRepository {
                 AND visible_message.sent_at >= p.cutoff_at
             )
           )
-          LEFT JOIN page_conversation_syncs sync ON sync.conversation_id = c.id
           WHERE p.id IN (${uuidList(pageIds)})
           GROUP BY p.id
         `
@@ -858,7 +887,7 @@ export class PrismaAnalyticsRepository implements AnalyticsRepository {
       ReplySampleDatabaseRow[]
     >(Prisma.sql`
       WITH period_conversations AS (
-        SELECT DISTINCT m.conversation_id
+        SELECT DISTINCT m.conversation_id, ${CONVERSATION_HISTORY_COMPLETE} AS history_complete
         FROM messages m
         JOIN conversations c ON c.id = m.conversation_id
         JOIN facebook_pages p ON p.id = c.page_id
@@ -870,14 +899,13 @@ export class PrismaAnalyticsRepository implements AnalyticsRepository {
       ), eligible AS (
         SELECT c.id AS conversation_id, p.id AS page_id, m.id AS message_id,
           m.sender_id, m.direction, m.sender_type, m.sent_at,
-          COALESCE(sync.history_complete, FALSE) AS history_complete,
+          pc.history_complete,
           (m.direction = 'OUTBOUND' AND m.sender_type = 'AGENT')
             OR (m.direction = 'OUTBOUND' AND ${HUMAN_PAGE_MARKER}) AS is_human
         FROM messages m
         JOIN conversations c ON c.id = m.conversation_id
         JOIN facebook_pages p ON p.id = c.page_id
         JOIN period_conversations pc ON pc.conversation_id = c.id
-        LEFT JOIN page_conversation_syncs sync ON sync.conversation_id = c.id
         WHERE p.is_active = TRUE
           AND p.id IN (${uuidList(pageIds)})
           AND m.sent_at < ${filters.until}

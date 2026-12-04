@@ -382,6 +382,86 @@ describe('analytics reports (PostgreSQL integration)', () => {
     }
   });
 
+  it('counts covered local conversations once and excludes unscanned or ambiguous siblings', async () => {
+    const page = await prisma.facebookPage.create({
+      data: {
+        metaPageId: `coverage-${suffix}`,
+        name: 'Synthetic coverage Page',
+        cutoffAt: atLocal(day, '00:00:00'),
+      },
+    });
+    pageIds.push(page.id);
+    const canonical = await seedConversation(
+      page.id,
+      'coverage-original',
+      true,
+      [customer(atLocal(day, '08:00:00'))],
+      { status: ConversationStatus.CLOSED },
+    );
+    const original = await prisma.conversation.findUniqueOrThrow({
+      where: { id: canonical.id },
+    });
+    const providerThreadId = `synthetic-${suffix}-coverage-original`;
+    await prisma.conversation.update({
+      where: { id: canonical.id },
+      data: { metaConversationId: providerThreadId },
+    });
+    await prisma.pageConversationSync.update({
+      where: { conversationId: canonical.id },
+      data: {
+        syncedAt: atLocal(day, '11:00:00'),
+        metaUpdatedAt: atLocal(day, '10:00:00'),
+      },
+    });
+
+    const sibling = await seedConversation(
+      page.id,
+      'coverage-sibling',
+      false,
+      [
+        customer(atLocal(day, '09:00:00')),
+        agentReply(atLocal(day, '09:05:00'), agentAId),
+      ],
+      { status: ConversationStatus.CLOSED },
+    );
+    const later = await seedConversation(page.id, 'coverage-later', false, [
+      customer(atLocal(day, '12:00:00')),
+    ]);
+    for (const local of [sibling, later]) {
+      await prisma.pageConversationSync.delete({
+        where: { conversationId: local.id },
+      });
+      await prisma.conversation.update({
+        where: { id: local.id },
+        data: { contactId: original.contactId },
+      });
+    }
+    const query = { from: day, to: day, pageIds: [page.id] };
+    const covered = await get<PageTelemetryResponse>(
+      '/api/v1/analytics/pages',
+      query,
+    );
+    expect(covered.period).toMatchObject({
+      completeConversations: 2,
+      totalConversations: 3,
+    });
+    expect(covered.overall.firstResponse.count).toBe(1);
+
+    await prisma.conversation.update({
+      where: { id: later.id },
+      data: { metaConversationId: `another-provider-thread-${suffix}` },
+    });
+    const ambiguous = await get<PageTelemetryResponse>(
+      '/api/v1/analytics/pages',
+      query,
+    );
+    expect(ambiguous.period).toMatchObject({
+      completeConversations: 1,
+      totalConversations: 3,
+    });
+    expect(ambiguous.overall.firstResponse.count).toBe(0);
+  });
+
   it('reports inclusive local periods, Page filters, and message sources', async () => {
     const inclusive = await get<OverviewResponse>(
       '/api/v1/analytics/overview',
