@@ -64,6 +64,7 @@ export class JwtAuthGuard implements CanActivate {
         isActive: true,
         mustChangePassword: true,
         sessionVersion: true,
+        lastActivityAt: true,
       },
     });
     if (!user?.isActive || user.sessionVersion !== payload.sv)
@@ -74,6 +75,23 @@ export class JwtAuthGuard implements CanActivate {
     );
     if (user.mustChangePassword && !allowPending)
       throw new ForbiddenException('Complete onboarding before using Convox.');
+
+    const now = new Date();
+    const activityCutoff = new Date(now.getTime() - 60_000);
+    if (!user.lastActivityAt || user.lastActivityAt < activityCutoff) {
+      await this.prisma.user.updateMany({
+        where: {
+          id: user.id,
+          isActive: true,
+          sessionVersion: payload.sv,
+          OR: [
+            { lastActivityAt: null },
+            { lastActivityAt: { lt: activityCutoff } },
+          ],
+        },
+        data: { lastActivityAt: now },
+      });
+    }
 
     request.user = {
       id: user.id,

@@ -54,6 +54,11 @@ class AdminCreatedUserDto {
   @ApiProperty({ enum: ['ADMIN'] }) role!: 'ADMIN';
   @ApiProperty() isActive!: boolean;
   @ApiProperty() mustChangePassword!: boolean;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  lastLoginAt!: Date | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  lastActivityAt!: Date | null;
 }
 
 class CreatedAdminCredentialsDto {

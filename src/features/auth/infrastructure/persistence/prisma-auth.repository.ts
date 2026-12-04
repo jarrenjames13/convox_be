@@ -76,7 +76,7 @@ export class PrismaAuthRepository implements AuthRepository {
   async updateLastLogin(userId: string, at: Date): Promise<void> {
     await this.prisma.user.update({
       where: { id: userId },
-      data: { lastLoginAt: at },
+      data: { lastLoginAt: at, lastActivityAt: at },
     });
   }
 

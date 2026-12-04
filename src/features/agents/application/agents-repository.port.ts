@@ -42,6 +42,8 @@ export interface AgentView {
     role: UserRole;
     isActive: boolean;
     mustChangePassword: boolean;
+    lastLoginAt: Date | null;
+    lastActivityAt: Date | null;
   };
 }
 
@@ -53,6 +55,7 @@ export interface AgentRepository {
   setActive(input: {
     id: string;
     isActive: boolean;
+    deleteAccount?: boolean;
     actorUserId: string;
     ipAddress?: string;
     userAgent?: string;

@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import {
   BadRequestException,
   HttpStatus,
@@ -86,6 +87,8 @@ export class AgentsService {
   }
 
   async setActive(input: Parameters<AgentRepository['setActive']>[0]) {
+    if (!input.isActive && input.id === input.actorUserId)
+      throw new ForbiddenException('You cannot disable your own account.');
     const { agent } = await this.repository.setActive(input);
     if (!agent)
       throw new ApplicationException(

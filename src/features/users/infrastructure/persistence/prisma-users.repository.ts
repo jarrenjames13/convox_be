@@ -1,3 +1,5 @@
+import { ForbiddenException } from '@nestjs/common';
+import { protectLastAdmin } from './protect-last-admin';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../core/database/prisma.service';
 import type { UsersRepository } from '../../application/users-repository.port';
@@ -13,13 +15,15 @@ const profileSelect = {
   role: true,
   isActive: true,
   mustChangePassword: true,
+  lastLoginAt: true,
+  lastActivityAt: true,
 } as const;
 @Injectable()
 export class PrismaUsersRepository implements UsersRepository {
   constructor(private readonly prisma: PrismaService) {}
   listAdmins() {
     return this.prisma.user.findMany({
-      where: { role: 'ADMIN' },
+      where: { role: 'ADMIN', deletedAt: null },
       select: profileSelect,
       orderBy: { fullName: 'asc' },
     });
@@ -52,14 +56,17 @@ export class PrismaUsersRepository implements UsersRepository {
     });
   }
   updateAdmin(input: Parameters<UsersRepository['updateAdmin']>[0]) {
+    if (input.id === input.actorId && input.isActive === false)
+      throw new ForbiddenException('You cannot disable your own account.');
     return this.prisma.$transaction(async (tx) => {
+      if (input.isActive === false) await protectLastAdmin(tx, input.id);
       const found = await tx.user.findFirst({
-        where: { id: input.id, role: 'ADMIN' },
+        where: { id: input.id, role: 'ADMIN', deletedAt: null },
         select: { id: true },
       });
       if (!found) return null;
       const admin = await tx.user.update({
-        where: { id: input.id, role: 'ADMIN' },
+        where: { id: input.id, role: 'ADMIN', deletedAt: null },
         data: {
           firstName: input.firstName,
           lastName: input.lastName,

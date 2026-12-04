@@ -30,6 +30,11 @@ export class AgentUserSummaryDto {
 
   @ApiProperty()
   mustChangePassword!: boolean;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  lastLoginAt!: Date | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  lastActivityAt!: Date | null;
 }
 
 export class AgentSummaryResponseDto {

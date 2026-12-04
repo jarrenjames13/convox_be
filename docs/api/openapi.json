@@ -3491,6 +3491,140 @@
         ]
       }
     },
+    "/api/v1/users/managed/username-availability": {
+      "post": {
+        "operationId": "ManagedAccountsController_usernameAvailability",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAdminDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsernameAvailabilityResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/managed/{id}/temporary-credentials": {
+      "post": {
+        "operationId": "ManagedAccountsController_regenerate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemporaryCredentialsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/managed/{id}/removal-impact": {
+      "get": {
+        "operationId": "ManagedAccountsController_removalImpact",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRemovalImpactDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/managed/{id}": {
+      "delete": {
+        "operationId": "ManagedAccountsController_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/api/v1/analytics/overview": {
       "get": {
         "operationId": "AnalyticsController_overview",
@@ -5706,6 +5840,16 @@
           },
           "mustChangePassword": {
             "type": "boolean"
+          },
+          "lastLoginAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastActivityAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         },
         "required": [
@@ -5718,7 +5862,9 @@
           "preferredName",
           "role",
           "isActive",
-          "mustChangePassword"
+          "mustChangePassword",
+          "lastLoginAt",
+          "lastActivityAt"
         ]
       },
       "AgentSummaryResponseDto": {
@@ -7644,6 +7790,16 @@
           },
           "mustChangePassword": {
             "type": "boolean"
+          },
+          "lastLoginAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastActivityAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         },
         "required": [
@@ -7656,7 +7812,9 @@
           "preferredName",
           "role",
           "isActive",
-          "mustChangePassword"
+          "mustChangePassword",
+          "lastLoginAt",
+          "lastActivityAt"
         ]
       },
       "CreateAdminDto": {
@@ -7722,6 +7880,44 @@
             "type": "boolean"
           }
         }
+      },
+      "UsernameAvailabilityResponseDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ]
+      },
+      "TemporaryCredentialsResponseDto": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "temporaryPassword": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "temporaryPassword"
+        ]
+      },
+      "AccountRemovalImpactDto": {
+        "type": "object",
+        "properties": {
+          "openConversations": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "openConversations"
+        ]
       },
       "ReportPeriodResponseDto": {
         "type": "object",

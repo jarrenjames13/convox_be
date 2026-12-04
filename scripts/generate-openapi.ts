@@ -28,6 +28,8 @@ import { ConversationsController } from '../src/features/conversations/presentat
 import { FacebookPagesController } from '../src/features/facebook-pages/presentation/http/facebook-pages.controller';
 import { MetaWebhookController } from '../src/features/webhooks/presentation/http/meta-webhook.controller';
 import { WebhookReceiptReviewController } from '../src/features/webhooks/presentation/http/webhook-receipt-review.controller';
+import { ManagedAccountsService } from '../src/features/users/application/managed-accounts.service';
+import { ManagedAccountsController } from '../src/features/users/presentation/http/managed-accounts.controller';
 import { UsersController } from '../src/features/users/presentation/http/users.controller';
 import { HealthController } from '../src/health/health.controller';
 import { JwtAuthGuard } from '../src/core/security/jwt-auth.guard';
@@ -59,6 +61,7 @@ import { AuditLogService } from '../src/features/audit/audit-log.service';
     WebhookReceiptReviewController,
     ConversationsController,
     UsersController,
+    ManagedAccountsController,
     AnalyticsController,
     MetaWebhookController,
     AuditViewerController,
@@ -79,6 +82,7 @@ import { AuditLogService } from '../src/features/audit/audit-log.service';
     { provide: ConversationsService, useValue: {} },
     { provide: ReplyAttemptService, useValue: {} },
     { provide: UsersService, useValue: {} },
+    { provide: ManagedAccountsService, useValue: {} },
     { provide: AnalyticsService, useValue: {} },
     { provide: MetaWebhookService, useValue: {} },
     { provide: WebhookReceiptReviewService, useValue: {} },

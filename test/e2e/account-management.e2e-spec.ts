@@ -101,6 +101,30 @@ describe('Account management (E2E)', () => {
       .send({ firstName: 'Test', lastName: 'Admin' })
       .expect(200);
 
+    const availability = '/api/v1/users/managed/username-availability';
+    await api
+      .post(availability)
+      .set('Authorization', agent.bearer)
+      .send({ username: 'unused' })
+      .expect(403);
+    await api
+      .post(availability)
+      .set('Authorization', admin.bearer)
+      .send({ username: 'invalid name' })
+      .expect(400);
+    await api
+      .post(availability)
+      .set('Authorization', admin.bearer)
+      .send({ username: agent.username.toUpperCase() })
+      .expect(200)
+      .expect({ available: false });
+    await api
+      .post(availability)
+      .set('Authorization', owner.bearer)
+      .send({ username: `available-${randomUUID()}` })
+      .expect(200)
+      .expect({ available: true });
+
     for (const [path, actor, target] of [
       [`/api/v1/agents/${agent.id}/status`, admin, agent],
       [`/api/v1/users/admins/${peerAdmin.id}`, owner, peerAdmin],
@@ -124,6 +148,139 @@ describe('Account management (E2E)', () => {
         .send({ refreshToken: target.refreshToken })
         .expect(401);
     }
+
+    const agentPath = `/api/v1/users/managed/${agent.id}`;
+    await api
+      .post(`${agentPath}/temporary-credentials`)
+      .set('Authorization', agent.bearer)
+      .expect(401);
+    await api
+      .delete(`/api/v1/users/managed/${peerAdmin.id}`)
+      .set('Authorization', admin.bearer)
+      .expect(404);
+    await api
+      .delete(`/api/v1/users/managed/${otherSuperAdmin.id}`)
+      .set('Authorization', owner.bearer)
+      .expect(404);
+    const issued = await api
+      .post(`${agentPath}/temporary-credentials`)
+      .set('Authorization', admin.bearer)
+      .expect(201);
+    expect(issued.headers['cache-control']).toBe('no-store');
+    const credentials = issued.body as {
+      username: string;
+      temporaryPassword: string;
+    };
+    expect(credentials.username).toBe(agent.username);
+    await api
+      .post('/api/v1/auth/login')
+      .send({ identifier: agent.username, password })
+      .expect(401);
+    const signedIn = await api
+      .post('/api/v1/auth/login')
+      .send({
+        identifier: agent.username,
+        password: credentials.temporaryPassword,
+      })
+      .expect(200);
+    expect(signedIn.body).toMatchObject({ user: { mustChangePassword: true } });
+    const beforeActivity = new Date(Date.now() - 120_000);
+    await prisma.user.update({
+      where: { id: agent.id },
+      data: { lastActivityAt: beforeActivity },
+    });
+    await api
+      .get('/api/v1/auth/me')
+      .set(
+        'Authorization',
+        `Bearer ${(signedIn.body as { accessToken: string }).accessToken}`,
+      )
+      .expect(200);
+    const activeAccount = await prisma.user.findUniqueOrThrow({
+      where: { id: agent.id },
+    });
+    expect(activeAccount.lastActivityAt!.getTime()).toBeGreaterThan(
+      beforeActivity.getTime(),
+    );
+    expect(activeAccount.lastLoginAt).toBeInstanceOf(Date);
+
+    await api.delete(agentPath).set('Authorization', admin.bearer).expect(204);
+    await api
+      .get(`${agentPath}/removal-impact`)
+      .set('Authorization', admin.bearer)
+      .expect(404);
+    const deleted = await prisma.user.findUniqueOrThrow({
+      where: { id: agent.id },
+    });
+    expect(deleted.isActive).toBe(false);
+    expect(deleted.deletedAt).toBeInstanceOf(Date);
+    expect(deleted.deletedUsername).toBe(agent.username);
+    expect(deleted.fullName).toBe(agent.username);
+    await api
+      .post(availability)
+      .set('Authorization', admin.bearer)
+      .send({ username: agent.username })
+      .expect(200)
+      .expect({ available: true });
+
+    expect(
+      (
+        await api
+          .get('/api/v1/agents')
+          .set('Authorization', admin.bearer)
+          .expect(200)
+      ).body,
+    ).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ userId: agent.id })]),
+    );
+    await api
+      .patch(`/api/v1/agents/${agent.id}/status`)
+      .set('Authorization', admin.bearer)
+      .send({ isActive: true })
+      .expect(404);
+    await api
+      .delete(`/api/v1/users/managed/${peerAdmin.id}`)
+      .set('Authorization', owner.bearer)
+      .expect(204);
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: peerAdmin.id } }))
+        .deletedAt,
+    ).toBeInstanceOf(Date);
+    await api
+      .patch(`/api/v1/users/admins/${admin.id}`)
+      .set('Authorization', owner.bearer)
+      .send({ isActive: false })
+      .expect(200);
+    await api
+      .patch(`/api/v1/users/admins/${admin.id}`)
+      .set('Authorization', owner.bearer)
+      .send({ isActive: true })
+      .expect(200);
+    await api
+      .delete(`/api/v1/users/managed/${admin.id}`)
+      .set('Authorization', owner.bearer)
+      .expect(204);
+    await api
+      .post(availability)
+      .set('Authorization', owner.bearer)
+      .send({ username: admin.username })
+      .expect(200)
+      .expect({ available: true });
+    const replacement = await api
+      .post('/api/v1/users/admins')
+      .set('Authorization', owner.bearer)
+      .send({ username: admin.username })
+      .expect(201);
+    const replacementUser = (
+      replacement.body as { user: { id: string; username: string } }
+    ).user;
+    ids.push(replacementUser.id);
+    expect(replacementUser.username).toBe(admin.username);
+    expect(replacementUser.id).not.toBe(admin.id);
+    await api
+      .delete(`/api/v1/users/managed/${owner.id}`)
+      .set('Authorization', owner.bearer)
+      .expect(403);
   });
 
   it('lets signed-in users update their own profile and replaces old sessions on password change', async () => {
