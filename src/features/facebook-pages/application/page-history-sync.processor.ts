@@ -231,14 +231,18 @@ export class PageHistorySyncProcessor {
           after,
         );
         messagePagesThisRun += 1;
-        const reachedRecentBoundary =
-          recentSince !== null &&
+        const messageBoundary =
+          run.mode === PageSyncMode.FULL_HISTORY_VERIFICATION
+            ? run.page.cutoffAt
+            : recentSince;
+        const reachedMessageBoundary =
+          messageBoundary !== null &&
           messagesPage.items.length > 0 &&
           messagesPage.items.every((message) => {
             const sentAt = parseDate(message.created_time);
-            return sentAt !== null && sentAt < recentSince;
+            return sentAt !== null && sentAt < messageBoundary;
           });
-        complete = messagesPage.nextCursor === null || reachedRecentBoundary;
+        complete = messagesPage.nextCursor === null || reachedMessageBoundary;
         await this.persistMessagePage({
           runId: run.id,
           attempt: run.attempts,

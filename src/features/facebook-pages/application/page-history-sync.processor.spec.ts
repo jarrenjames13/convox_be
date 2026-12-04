@@ -224,6 +224,42 @@ describe('PageHistorySyncProcessor operational recovery', () => {
     expect(harness.state.run.status).toBe(PageSyncStatus.COMPLETED);
   });
 
+  it('verifies full cutoff coverage independently of recent reconciliation', async () => {
+    const harness = makeHarness({
+      run: makeRun({ mode: PageSyncMode.FULL_HISTORY_VERIFICATION }),
+      previousReconciliationAt: new Date(
+        messageAt.getTime() + 24 * 60 * 60_000,
+      ),
+    });
+    harness.history.listConversations.mockResolvedValue({
+      items: [graphConversation()],
+      nextCursor: null,
+    });
+    harness.history.listMessages
+      .mockResolvedValueOnce({
+        items: [historyMessage('within-cutoff', 'In range')],
+        nextCursor: 'older-messages',
+      })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            ...historyMessage('before-cutoff', 'Out of range'),
+            created_time: '2025-12-31T23:59:59.000Z',
+          },
+        ],
+        nextCursor: 'unneeded-history',
+      });
+
+    await harness.processor.process('run-1');
+
+    expect(harness.history.listMessages).toHaveBeenCalledTimes(2);
+    expect([...harness.state.messages.keys()]).toEqual(['within-cutoff']);
+    expect(harness.state.pageConversationSync).toMatchObject({
+      historyComplete: true,
+    });
+    expect(harness.state.run.status).toBe(PageSyncStatus.COMPLETED);
+  });
+
   it('resumes a saved message cursor and skips history already stored', async () => {
     const duplicate = historyMessage(
       'message-already-stored',

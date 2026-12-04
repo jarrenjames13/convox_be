@@ -6212,7 +6212,8 @@
         "enum": [
           "INITIAL_BACKFILL",
           "BACKFILL",
-          "RECONCILIATION"
+          "RECONCILIATION",
+          "FULL_HISTORY_VERIFICATION"
         ]
       },
       "RequestPageHistorySyncDto": {
@@ -7292,6 +7293,10 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "senderName": {
+            "type": "string",
+            "description": "Convox sender display name, when available."
           },
           "messageType": {
             "allOf": [

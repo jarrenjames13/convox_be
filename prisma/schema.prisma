@@ -85,6 +85,7 @@ enum PageSyncMode {
   INITIAL_BACKFILL
   BACKFILL
   RECONCILIATION
+  FULL_HISTORY_VERIFICATION
 
   @@map("page_sync_mode")
 }
