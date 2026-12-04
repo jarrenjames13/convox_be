@@ -43,7 +43,7 @@ export function replyOrigin(message: MessageEvidence): ReplyOrigin {
   if (
     text.includes(AI_START) ||
     text.includes(AI_END) ||
-    /^(?:lead stage (?:was )?set to .+|.+ assigned this conversation to .+|this chat was assigned to .+|.+ replied to (?:an|your) ad[.!]?)$/i.test(
+    /^(?:lead stage (?:was )?set to .+|.+ assigned this conversation to .+|this chat was assigned to .+|.+ replied to (?:(?:an|your) ad|(?:a|your) post)[.!]?)$/i.test(
       text,
     )
   )

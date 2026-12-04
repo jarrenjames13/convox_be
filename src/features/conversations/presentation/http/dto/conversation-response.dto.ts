@@ -251,6 +251,11 @@ export class ConversationMessageResponseDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   senderId!: string | null;
 
+  @ApiPropertyOptional({
+    description: 'Convox sender display name, when available.',
+  })
+  senderName?: string;
+
   @ApiProperty({ enum: MessageType, enumName: 'MessageType' })
   messageType!: MessageType;
 

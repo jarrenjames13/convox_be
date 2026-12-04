@@ -87,6 +87,7 @@ export class PrismaMessagesRepository implements MessagesRepository {
         direction: true,
         senderType: true,
         senderId: true,
+        sender: { select: { fullName: true, username: true } },
         messageType: true,
         content: true,
         metadata: true,
@@ -101,7 +102,7 @@ export class PrismaMessagesRepository implements MessagesRepository {
     const items = hasMore ? rows.slice(0, input.limit) : rows;
     const classified = await Promise.all(
       items.map(
-        async ({ replyClassification, metadata, ...message }) => {
+        async ({ replyClassification, metadata, sender, ...message }) => {
           const origin = replyOrigin({ ...message, metadata });
           const stored =
             replyClassification &&
@@ -120,7 +121,9 @@ export class PrismaMessagesRepository implements MessagesRepository {
                     { ...message, metadata },
                     cutoffAt,
                   )
-              : stored;
+              : origin === 'system'
+                ? undefined
+                : stored;
           const { rawMetaEcho, ...safeMetadata } =
             metadata && typeof metadata === 'object' && !Array.isArray(metadata)
               ? metadata
@@ -137,6 +140,9 @@ export class PrismaMessagesRepository implements MessagesRepository {
               : null;
           return {
             ...message,
+            ...(message.senderType === 'AGENT' && sender
+              ? { senderName: sender.fullName?.trim() || sender.username }
+              : {}),
             metadata: metadata === null ? null : safeMetadata,
             replyOrigin:
               classification?.replyOrigin ??
