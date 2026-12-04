@@ -66,6 +66,8 @@ export class AgentSummaryResponseDto {
 export class CreateAgentCredentialsDto {
   @ApiProperty() username!: string;
   @ApiProperty() temporaryPassword!: string;
+  @ApiProperty({ type: String, format: 'uri', nullable: true })
+  signInUrl!: string | null;
 }
 
 export class CreateAgentResponseDto {

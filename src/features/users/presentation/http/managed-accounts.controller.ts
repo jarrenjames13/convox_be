@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+import { publicSignInUrl } from '../../../../core/config/public-app-url';
 import {
   Body,
   Controller,
@@ -28,6 +30,8 @@ import { ManagedAccountsService } from '../../application/managed-accounts.servi
 class TemporaryCredentialsResponseDto {
   @ApiProperty() username!: string;
   @ApiProperty() temporaryPassword!: string;
+  @ApiProperty({ type: String, format: 'uri', nullable: true })
+  signInUrl!: string | null;
 }
 
 class UsernameAvailabilityResponseDto {
@@ -43,7 +47,10 @@ class AccountRemovalImpactDto {
 @UseGuards(JwtAuthGuard)
 @Controller('v1/users/managed')
 export class ManagedAccountsController {
-  constructor(private readonly accounts: ManagedAccountsService) {}
+  constructor(
+    private readonly accounts: ManagedAccountsService,
+    private readonly config: ConfigService,
+  ) {}
 
   @Post('username-availability')
   @HttpCode(200)
@@ -60,11 +67,15 @@ export class ManagedAccountsController {
   @Post(':id/temporary-credentials')
   @Header('Cache-Control', 'no-store')
   @ApiResponse({ status: 201, type: TemporaryCredentialsResponseDto })
-  regenerate(
+  async regenerate(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.accounts.regenerate(id, actor);
+    const credentials = await this.accounts.regenerate(id, actor);
+    return {
+      ...credentials,
+      signInUrl: publicSignInUrl(this.config.get<string>('PUBLIC_APP_URL')),
+    };
   }
 
   @Get(':id/removal-impact')

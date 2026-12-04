@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+import { publicSignInUrl } from '../../../../core/config/public-app-url';
 import {
   Body,
   Controller,
@@ -64,6 +66,8 @@ class AdminCreatedUserDto {
 class CreatedAdminCredentialsDto {
   @ApiProperty() username!: string;
   @ApiProperty() temporaryPassword!: string;
+  @ApiProperty({ type: String, format: 'uri', nullable: true })
+  signInUrl!: string | null;
 }
 
 class CreateAdminResponseDto {
@@ -102,7 +106,10 @@ export class UpdateAdminDto {
 @RequirePermissions(Permission.UsersManage)
 @Controller('v1/users/admins')
 export class UsersController {
-  constructor(private readonly users: UsersService) {}
+  constructor(
+    private readonly users: UsersService,
+    private readonly config: ConfigService,
+  ) {}
   @Get()
   @ApiResponse({ status: 200, type: AdminCreatedUserDto, isArray: true })
   list() {
@@ -111,8 +118,18 @@ export class UsersController {
   @Post()
   @Header('Cache-Control', 'no-store')
   @ApiResponse({ status: 201, type: CreateAdminResponseDto })
-  create(@Body() dto: CreateAdminDto, @CurrentUser() actor: AuthenticatedUser) {
-    return this.users.createAdmin({ ...dto, actorId: actor.id });
+  async create(
+    @Body() dto: CreateAdminDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    const result = await this.users.createAdmin({ ...dto, actorId: actor.id });
+    return {
+      ...result,
+      credentials: {
+        ...result.credentials,
+        signInUrl: publicSignInUrl(this.config.get<string>('PUBLIC_APP_URL')),
+      },
+    };
   }
   @Patch(':id')
   @ApiResponse({ status: 200, type: AdminCreatedUserDto })

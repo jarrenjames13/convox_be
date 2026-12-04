@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+import { publicSignInUrl } from '../../../../core/config/public-app-url';
 import {
   Body,
   Controller,
@@ -42,7 +44,10 @@ import {
 @UseGuards(JwtAuthGuard)
 @Controller('v1/agents')
 export class AgentsController {
-  constructor(private readonly agents: AgentsService) {}
+  constructor(
+    private readonly agents: AgentsService,
+    private readonly config: ConfigService,
+  ) {}
 
   @Get()
   @UseGuards(PermissionsGuard)
@@ -65,17 +70,24 @@ export class AgentsController {
   @ApiResponse({ status: 401, type: ApiErrorResponseDto })
   @ApiResponse({ status: 403, type: ApiErrorResponseDto })
   @ApiResponse({ status: 409, type: ApiErrorResponseDto })
-  create(
+  async create(
     @Body() dto: CreateAgentDto,
     @CurrentUser() actor: AuthenticatedUser,
     @Req() request: Request,
   ) {
-    return this.agents.create({
+    const result = await this.agents.create({
       ...dto,
       actorUserId: actor.id,
       ipAddress: request.ip,
       userAgent: request.headers['user-agent'],
     });
+    return {
+      ...result,
+      credentials: {
+        ...result.credentials,
+        signInUrl: publicSignInUrl(this.config.get<string>('PUBLIC_APP_URL')),
+      },
+    };
   }
 
   @Get('me/presence')

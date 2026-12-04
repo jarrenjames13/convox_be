@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
@@ -71,6 +72,7 @@ import { AuditLogService } from '../src/features/audit/audit-log.service';
     MobileReleasesController,
   ],
   providers: [
+    ConfigService,
     { provide: AuthService, useValue: {} },
     { provide: LoginRateLimiter, useValue: {} },
     { provide: FacebookOAuthService, useValue: {} },

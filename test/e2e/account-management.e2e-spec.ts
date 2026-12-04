@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { UserRole } from '@prisma/client';
@@ -19,6 +20,7 @@ describe('Account management (E2E)', () => {
     configureApp(app);
     await app.listen(0, '127.0.0.1');
     prisma = app.get(PrismaService);
+    app.get(ConfigService).set('PUBLIC_APP_URL', 'https://convox.example.test');
   });
 
   afterAll(async () => {
@@ -172,6 +174,9 @@ describe('Account management (E2E)', () => {
       temporaryPassword: string;
     };
     expect(credentials.username).toBe(agent.username);
+    expect(issued.body).toMatchObject({
+      signInUrl: 'https://convox.example.test/login',
+    });
     await api
       .post('/api/v1/auth/login')
       .send({ identifier: agent.username, password })
@@ -276,6 +281,9 @@ describe('Account management (E2E)', () => {
     ).user;
     ids.push(replacementUser.id);
     expect(replacementUser.username).toBe(admin.username);
+    expect(replacement.body).toMatchObject({
+      credentials: { signInUrl: 'https://convox.example.test/login' },
+    });
     expect(replacementUser.id).not.toBe(admin.id);
     await api
       .delete(`/api/v1/users/managed/${owner.id}`)

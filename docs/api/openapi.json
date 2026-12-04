@@ -5945,11 +5945,17 @@
           },
           "temporaryPassword": {
             "type": "string"
+          },
+          "signInUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
           }
         },
         "required": [
           "username",
-          "temporaryPassword"
+          "temporaryPassword",
+          "signInUrl"
         ]
       },
       "CreateAgentResponseDto": {
@@ -7838,11 +7844,17 @@
           },
           "temporaryPassword": {
             "type": "string"
+          },
+          "signInUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
           }
         },
         "required": [
           "username",
-          "temporaryPassword"
+          "temporaryPassword",
+          "signInUrl"
         ]
       },
       "CreateAdminResponseDto": {
@@ -7900,11 +7912,17 @@
           },
           "temporaryPassword": {
             "type": "string"
+          },
+          "signInUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
           }
         },
         "required": [
           "username",
-          "temporaryPassword"
+          "temporaryPassword",
+          "signInUrl"
         ]
       },
       "AccountRemovalImpactDto": {
